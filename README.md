@@ -10,6 +10,7 @@
 - Preview images and text files inline, with a Drive-style details pane
 - Create/delete repositories, create folders, rename (files and folders), delete
 - Starred repositories and a Recent list (stored locally), storage summary per account
+- **Windows Explorer integration** (Settings toggle): right-click any file/folder → *Upload to GitHub with GitDrive* (uploads land in your last-opened repo/folder, remembered locally), folder-background *Upload files to GitHub…*, and a `gitdrive://repo/owner/name/path` protocol handler. Registering again while the app runs also focuses the existing window (single-instance) instead of opening a second copy. On Windows 11 the classic verbs live under *Show more options*.
 
 ## Screenshots
 

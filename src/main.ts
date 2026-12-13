@@ -4,10 +4,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   api,
   newTransferId,
+  onLaunchAction,
   onTransferProgress,
   type DevicePoll,
   type DeviceStart,
   type Entry,
+  type LaunchPayload,
   type Preview,
   type Repo,
   type SearchItem,
@@ -782,6 +784,7 @@ function openBranchMenu(anchor: HTMLElement) {
       state.selected.clear();
       state.details = null;
       state.previewCache.clear();
+      saveLastContext();
       renderDetails();
       renderCrumbsViewbar();
       void loadEntries();
@@ -1057,6 +1060,12 @@ function renderSettings(content: HTMLElement) {
       </div>
 
       <div class="settings-section">
+        <h3>${icon("external", 18)} Windows Explorer integration</h3>
+        <p class="sec-sub">Adds <b>Upload to GitHub with GitDrive</b> to Explorer right-click menus for files and folders, an <b>Upload files to GitHub…</b> action on folder backgrounds, and the <span class="mono">gitdrive://</span> link handler (e.g. <span class="mono">gitdrive://repo/owner/name/path</span> opens that folder in GitDrive). On Windows 11 these appear under <b>Show more options</b>. Explorer uploads go to your most recently opened repository and folder. Current status: <b id="set-shell-status">checking…</b></p>
+        <button class="btn" id="set-shell-toggle">…</button>
+      </div>
+
+      <div class="settings-section">
         <h3>${icon("lock", 18)} Access token (alternative)</h3>
         <p class="sec-sub">A token is saved in your Windows credential store. Replacing it re-validates against GitHub before saving. Classic tokens need the <span class="mono">repo</span> scope.</p>
         <div class="err-box" id="set-token-error" style="display:none"></div>
@@ -1133,6 +1142,38 @@ function renderSettings(content: HTMLElement) {
       await refreshOauthSource();
     } catch (e) {
       toast(errText(e), "error");
+    }
+  });
+  const refreshShellStatus = async () => {
+    try {
+      const on = await api.shellIntegrationStatus();
+      const st = el("set-shell-status");
+      if (st) st.textContent = on ? "on" : "off";
+      const btn = el("set-shell-toggle");
+      if (btn) btn.textContent = on ? "Remove Explorer integration" : "Add Explorer integration";
+    } catch {
+      const st = el("set-shell-status");
+      if (st) st.textContent = "unavailable";
+    }
+  };
+  void refreshShellStatus();
+  el("set-shell-toggle")?.addEventListener("click", async () => {
+    const btn = el("set-shell-toggle") as HTMLButtonElement | null;
+    if (btn) btn.disabled = true;
+    try {
+      const on = await api.shellIntegrationStatus();
+      if (on) {
+        await api.shellIntegrationDisable();
+        toast("Explorer integration removed.", "success");
+      } else {
+        await api.shellIntegrationEnable();
+        toast("Explorer integration added — right-click a file or folder in Explorer (under “Show more options” on Windows 11).", "success");
+      }
+    } catch (e) {
+      toast(errText(e), "error");
+    } finally {
+      if (btn) btn.disabled = false;
+      await refreshShellStatus();
     }
   });
   el("set-oauth-save")?.addEventListener("click", async () => {
@@ -1562,13 +1603,35 @@ function exitRepo() {
   void loadRepos();
 }
 
-function navigateTo(path: string) {
+interface LastContext {
+  owner: string;
+  repo: string;
+  path: string;
+  branch: string;
+}
+
+function loadLastContext(): LastContext | null {
+  return loadJson<LastContext | null>("gitdrive:last-context", null);
+}
+
+function saveLastContext() {
+  if (!state.currentRepo) return;
+  saveJson("gitdrive:last-context", {
+    owner: state.currentRepo.owner,
+    repo: state.currentRepo.name,
+    path: state.currentPath,
+    branch: state.branch ?? state.currentRepo.defaultBranch,
+  } satisfies LastContext);
+}
+
+async function navigateTo(path: string) {
   if (!state.currentRepo) return;
   state.currentPath = path;
   state.selected.clear();
   state.details = null;
   renderDetails();
-  void loadEntries();
+  saveLastContext();
+  await loadEntries();
 }
 
 function openRepo(repo: Repo) {
@@ -1582,6 +1645,7 @@ function openRepo(repo: Repo) {
   state.selected.clear();
   state.details = null;
   clearSearch();
+  saveLastContext();
   pushRecent({ owner: repo.owner, repo: repo.name, path: "", type: "repo", name: repo.name });
   renderSidebar();
   renderDetails();
@@ -1645,7 +1709,7 @@ async function openCodeResult(fullRepo: string, path: string) {
 }
 
 async function openEntry(e: Entry) {
-  if (e.type === "dir") navigateTo(e.path);
+  if (e.type === "dir") await navigateTo(e.path);
   else {
     state.details = { kind: "entry", entry: e };
     renderDetails();
@@ -1802,6 +1866,155 @@ async function openPreviewModal(e: Entry) {
   } catch (err) {
     const box = modal.querySelector<HTMLElement>("#pm-preview");
     if (box) box.innerHTML = `<div class="preview-empty">${esc(errText(err))}</div>`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Launch actions (Explorer context menu uploads, gitdrive:// links)
+// ---------------------------------------------------------------------------
+
+function promptRepoPicker(): Promise<Repo | null> {
+  return new Promise((resolve) => {
+    const modal = openModal(`
+      <div class="modal-head"><h2>Upload to which repository?</h2><button class="icon-btn" data-x>${icon("x", 18)}</button></div>
+      <div class="modal-body">
+        <p class="body-text">You launched this upload from Explorer before opening a repository in GitDrive. Pick where it should go — GitDrive will remember it as your last-used repository for next time.</p>
+        <div class="field">
+          <input class="input" id="rp-filter" placeholder="Filter repositories…" autocomplete="off" spellcheck="false" />
+        </div>
+        <div id="rp-list" style="max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:2px"></div>
+      </div>
+      <div class="modal-foot"><button class="btn ghost" data-x>Cancel</button></div>`);
+    const done = (v: Repo | null) => {
+      resolve(v);
+      closeModal();
+    };
+    modalDismiss = () => done(null);
+    const renderList = (q: string) => {
+      const list = modal.querySelector<HTMLElement>("#rp-list");
+      if (!list) return;
+      const needle = q.trim().toLowerCase();
+      const items = sortedRepos(state.repos).filter(
+        (r) => !needle || r.fullName.toLowerCase().includes(needle),
+      );
+      list.innerHTML = items.length
+        ? items
+            .map(
+              (r) =>
+                `<button class="menu-item" data-full="${esc(r.fullName)}">${icon(r.private ? "lock" : "book", 16)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.name)}</span><span class="muted small" style="margin-left:auto">${esc(r.owner)}</span></button>`,
+            )
+            .join("")
+        : `<p class="muted small" style="padding:8px 2px">No repositories match.</p>`;
+      list.querySelectorAll<HTMLElement>("[data-full]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const repo = state.repos.find((r) => r.fullName === b.dataset.full);
+          if (repo) done(repo);
+        }),
+      );
+    };
+    const filter = modal.querySelector<HTMLInputElement>("#rp-filter");
+    filter?.addEventListener("input", () => renderList(filter.value));
+    modal.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", () => done(null)));
+    renderList("");
+    filter?.focus();
+  });
+}
+
+async function handleLaunchPayloads(items: LaunchPayload[]) {
+  for (const item of items) {
+    try {
+      if (item.kind === "open-url" && item.owner && item.repo) {
+        await loadRepos();
+        let repo =
+          state.repos.find((r) => r.owner === item.owner && r.name === item.repo) ??
+          state.starred.find((r) => r.owner === item.owner && r.name === item.repo);
+        if (!repo) {
+          try {
+            repo = await api.getRepo(item.owner, item.repo);
+          } catch (e) {
+            toast(errText(e), "error");
+            continue;
+          }
+        }
+        openRepo(repo);
+        if (item.path) await navigateTo(item.path);
+        continue;
+      }
+
+      if (item.kind !== "upload" && item.kind !== "upload-here") continue;
+      await loadRepos();
+      const ctx = loadLastContext();
+      let repo = ctx
+        ? state.repos.find((r) => r.owner === ctx.owner && r.name === ctx.repo)
+        : undefined;
+      if (!repo && ctx) {
+        try {
+          repo = await api.getRepo(ctx.owner, ctx.repo);
+        } catch {
+          repo = undefined;
+        }
+      }
+      if (!repo) {
+        repo = (await promptRepoPicker()) ?? undefined;
+      }
+      if (!repo) {
+        toast("Upload canceled — no repository selected.", "error");
+        continue;
+      }
+      const matchesCtx = !!ctx && ctx.owner === repo.owner && ctx.repo === repo.name;
+      openRepo(repo);
+      if (matchesCtx && ctx.branch && ctx.branch !== repo.defaultBranch) {
+        state.branch = ctx.branch;
+      }
+      if (matchesCtx && ctx.path) {
+        await navigateTo(ctx.path);
+      } else {
+        await loadEntries();
+      }
+
+      if (item.kind === "upload-here") {
+        const picked = (await openDialog({
+          multiple: true,
+          directory: false,
+          title: "Upload files to GitHub",
+          ...(item.dir ? { defaultPath: item.dir } : {}),
+        })) as string[] | string | null;
+        if (!picked) continue;
+        await uploadLocalPaths(Array.isArray(picked) ? picked : [picked]);
+      } else if (item.paths.length) {
+        await uploadLocalPaths(item.paths);
+      }
+    } catch (e) {
+      console.error("[GitDrive] launch action failed:", e);
+      toast(errText(e), "error");
+    }
+  }
+}
+
+let launchBusy = false;
+let launchQueued = false;
+
+async function drainPendingLaunches() {
+  if (!state.user || !el("sidebar")) return;
+  if (launchBusy) {
+    launchQueued = true;
+    return;
+  }
+  launchBusy = true;
+  try {
+    let items = await api.takePendingLaunches();
+    while (items.length) {
+      await handleLaunchPayloads(items);
+      items = await api.takePendingLaunches();
+    }
+  } catch (e) {
+    console.error("[GitDrive] draining launches failed:", e);
+  } finally {
+    launchBusy = false;
+    if (launchQueued) {
+      launchQueued = false;
+      void drainPendingLaunches();
+    }
   }
 }
 
@@ -2409,7 +2622,7 @@ async function startOAuthFlow(forcedClientId?: string | null) {
       toast(`Signed in as ${state.user.login}`, "success");
       state.reposLoaded = false;
       buildShell();
-      void loadRepos();
+      void loadRepos().then(() => drainPendingLaunches());
       void setupDragDrop();
       return;
     }
@@ -2485,7 +2698,7 @@ function buildLogin(error?: string) {
     try {
       state.user = await api.setToken(token);
       buildShell();
-      void loadRepos();
+      void loadRepos().then(() => drainPendingLaunches());
       void setupDragDrop();
     } catch (err) {
       buildLogin(errText(err));
@@ -2536,6 +2749,7 @@ function setupGlobalChrome() {
   window.addEventListener("resize", closeMenu);
 
   void onTransferProgress((p) => upsertTransfer(p));
+  void onLaunchAction(() => void drainPendingLaunches());
 }
 
 async function init() {
@@ -2553,7 +2767,7 @@ async function init() {
   try {
     state.user = await api.getUser();
     buildShell();
-    void loadRepos();
+    void loadRepos().then(() => drainPendingLaunches());
     void setupDragDrop();
   } catch (e) {
     buildLogin(`Saved token no longer works: ${errText(e)} Paste a fresh token to continue.`);

@@ -1,9 +1,28 @@
 mod github;
 mod storage;
 
+use tauri::{Emitter, Manager};
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Initial launch (Explorer context menu / gitdrive:// protocol) args.
+    if let Some(p) = github::payload_from_args(&std::env::args().collect::<Vec<_>>()) {
+        github::enqueue_launch(p);
+    }
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+            let args: Vec<String> = argv.into_iter().skip(1).collect();
+            if let Some(p) = github::payload_from_args(&args) {
+                github::enqueue_launch(p);
+                let _ = app.emit("launch-action", ());
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -36,6 +55,10 @@ pub fn run() {
             github::download_folder_zip,
             github::download_repo_archive,
             github::search_code,
+            github::take_pending_launches,
+            github::shell_integration_status,
+            github::shell_integration_enable,
+            github::shell_integration_disable,
         ])
         .run(tauri::generate_context!())
         .expect("error while running GitDrive");

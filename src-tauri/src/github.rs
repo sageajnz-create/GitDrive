@@ -1920,6 +1920,264 @@ pub async fn download_repo_archive(
 // Search
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Launch actions (Explorer context menu, gitdrive:// protocol, single-instance)
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchPayload {
+    /// "upload" | "upload-here" | "open-url"
+    pub kind: String,
+    pub paths: Vec<String>,
+    pub dir: Option<String>,
+    pub owner: Option<String>,
+    pub repo: Option<String>,
+    pub path: Option<String>,
+}
+
+static PENDING_LAUNCHES: std::sync::Mutex<Vec<LaunchPayload>> = std::sync::Mutex::new(Vec::new());
+
+pub fn enqueue_launch(p: LaunchPayload) {
+    if let Ok(mut q) = PENDING_LAUNCHES.lock() {
+        q.push(p);
+    }
+}
+
+#[tauri::command]
+pub fn take_pending_launches() -> Vec<LaunchPayload> {
+    match PENDING_LAUNCHES.lock() {
+        Ok(mut q) => std::mem::take(&mut *q),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// Parses gitdrive://repo/OWNER/REPO[/PATH...] and
+/// gitdrive://open?repo=OWNER/REPO&path=PATH into (owner, repo, path).
+fn parse_deep_link(url: &str) -> Option<(String, String, String)> {
+    let rest = url.strip_prefix("gitdrive://")?;
+    if let Some(qs) = rest.strip_prefix("open?") {
+        let mut repo = String::new();
+        let mut path = String::new();
+        for pair in qs.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                match k {
+                    "repo" => repo = percent_decode(v),
+                    "path" => path = percent_decode(v),
+                    _ => {}
+                }
+            }
+        }
+        let (owner, name) = repo.split_once('/')?;
+        if owner.is_empty() || name.is_empty() {
+            return None;
+        }
+        return Some((owner.to_string(), name.to_string(), path.trim_matches('/').to_string()));
+    }
+    let rest = rest.strip_prefix("repo/")?;
+    let segs: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+    if segs.len() < 2 {
+        return None;
+    }
+    let path = segs[2..].iter().map(|s| percent_decode(s)).collect::<Vec<_>>().join("/");
+    Some((percent_decode(segs[0]), percent_decode(segs[1]), path))
+}
+
+pub fn payload_from_args(args: &[String]) -> Option<LaunchPayload> {
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--upload" => {
+                let mut paths = Vec::new();
+                let mut j = i + 1;
+                while j < args.len() && !args[j].starts_with("--") {
+                    paths.push(args[j].clone());
+                    j += 1;
+                }
+                if !paths.is_empty() {
+                    return Some(LaunchPayload {
+                        kind: "upload".into(),
+                        paths,
+                        dir: None,
+                        owner: None,
+                        repo: None,
+                        path: None,
+                    });
+                }
+                i = j;
+            }
+            "--upload-here" => {
+                return Some(LaunchPayload {
+                    kind: "upload-here".into(),
+                    paths: Vec::new(),
+                    dir: args.get(i + 1).cloned(),
+                    owner: None,
+                    repo: None,
+                    path: None,
+                });
+            }
+            "--open-url" => {
+                if let Some((owner, repo, path)) = args.get(i + 1).and_then(|u| parse_deep_link(u)) {
+                    return Some(LaunchPayload {
+                        kind: "open-url".into(),
+                        paths: Vec::new(),
+                        dir: None,
+                        owner: Some(owner),
+                        repo: Some(repo),
+                        path: Some(path),
+                    });
+                }
+                return None;
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Windows Explorer integration (registry, per-user; no admin needed)
+// ---------------------------------------------------------------------------
+
+const SHELL_VERBS: [(&str, &str, &str); 3] = [
+    // (registry key path, menu text, command template)
+    (r"Software\Classes\*\shell\GitDrive.Upload", "Upload to GitHub with GitDrive", "--upload \"%1\""),
+    (r"Software\Classes\Directory\shell\GitDrive.Upload", "Upload to GitHub with GitDrive", "--upload \"%1\""),
+    (r"Software\Classes\Directory\Background\shell\GitDrive.UploadHere", "Upload files to GitHub…", "--upload-here \"%V\""),
+];
+
+#[tauri::command]
+pub fn shell_integration_status() -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        hkcu.open_subkey(r"Software\Classes\*\shell\GitDrive.Upload").is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[cfg(windows)]
+fn delete_tree(parent: &winreg::RegKey, name: &str) -> Result<(), String> {
+    let sub = parent
+        .open_subkey(name)
+        .map_err(|e| format!("Registry open failed for {name}: {e}"))?;
+    let children: Vec<String> = sub.enum_keys().filter_map(|r| r.ok()).collect();
+    for c in &children {
+        delete_tree(&sub, c)?;
+    }
+    drop(sub);
+    parent
+        .delete_subkey(name)
+        .map_err(|e| format!("Registry delete failed for {name}: {e}"))
+}
+
+#[tauri::command]
+pub fn shell_integration_enable() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Cannot locate GitDrive executable: {e}"))?
+            .to_string_lossy()
+            .to_string();
+        let icon = format!("{exe},0");
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        for (path, verb, template) in SHELL_VERBS {
+            let (key, _) = hkcu
+                .create_subkey(path)
+                .map_err(|e| format!("Registry create failed for {path}: {e}"))?;
+            key.set_value("", &verb).map_err(|e| e.to_string())?;
+            key.set_value("MUIVerb", &verb).map_err(|e| e.to_string())?;
+            key.set_value("Icon", &icon).map_err(|e| e.to_string())?;
+            let (cmd, _) = key
+                .create_subkey("command")
+                .map_err(|e| format!("Registry create failed for {path}\\command: {e}"))?;
+            cmd.set_value("", &format!("\"{exe}\" {template}"))
+                .map_err(|e| e.to_string())?;
+        }
+        // gitdrive:// protocol handler
+        let (proto, _) = hkcu
+            .create_subkey(r"Software\Classes\gitdrive")
+            .map_err(|e| format!("Registry create failed for protocol: {e}"))?;
+        proto
+            .set_value("", &"URL:GitDrive Protocol")
+            .map_err(|e| e.to_string())?;
+        proto
+            .set_value("URL Protocol", &"")
+            .map_err(|e| e.to_string())?;
+        let (cmd, _) = proto
+            .create_subkey(r"shell\open\command")
+            .map_err(|e| format!("Registry create failed for protocol command: {e}"))?;
+        cmd.set_value("", &format!("\"{exe}\" --open-url \"%1\""))
+            .map_err(|e| e.to_string())?;
+        log_line("shell_integration: enabled");
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Windows Explorer integration is only available on Windows.".into())
+    }
+}
+
+#[tauri::command]
+pub fn shell_integration_disable() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        for (path, _, _) in SHELL_VERBS {
+            let (classes, _) = hkcu
+                .create_subkey(r"Software\Classes")
+                .map_err(|e| e.to_string())?;
+            let _ = classes;
+            // Delete leaf verb keys (parent paths differ per verb).
+            let parent_path = path.rsplit_once('\\').map(|(p, _)| p).unwrap_or(path);
+            let leaf = path.rsplit('\\').next().unwrap_or(path);
+            if let Ok(parent) = hkcu.open_subkey(parent_path) {
+                if parent.open_subkey(leaf).is_ok() {
+                    delete_tree(&parent, leaf)?;
+                }
+            }
+        }
+        if let Ok(classes) = hkcu.open_subkey(r"Software\Classes") {
+            if classes.open_subkey("gitdrive").is_ok() {
+                delete_tree(&classes, "gitdrive")?;
+            }
+        }
+        log_line("shell_integration: disabled");
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Windows Explorer integration is only available on Windows.".into())
+    }
+}
+
 #[tauri::command]
 pub async fn search_code(query: String) -> Result<Vec<SearchItem>, String> {
     let token = client_token()?;
@@ -2103,6 +2361,34 @@ mod tests {
         assert_eq!(pick_client_id(None, Some("  "), "embedded").as_deref(), Some("embedded"));
         assert_eq!(pick_client_id(Some(" ".into()), None, ""), None);
         assert_eq!(pick_client_id(None, None, ""), None);
+    }
+
+    #[test]
+    fn parses_launch_args_and_deep_links() {
+        let p = payload_from_args(&[
+            "gitdrive.exe".into(),
+            "--upload".into(),
+            r"C:\tmp\a file.txt".into(),
+            r"C:\tmp\folder".into(),
+        ])
+        .unwrap();
+        assert_eq!(p.kind, "upload");
+        assert_eq!(p.paths.len(), 2);
+
+        let p = payload_from_args(&["gitdrive.exe".into(), "--upload-here".into(), r"C:\pics".into()]).unwrap();
+        assert_eq!(p.kind, "upload-here");
+        assert_eq!(p.dir.as_deref(), Some(r"C:\pics"));
+
+        assert!(payload_from_args(&["gitdrive.exe".into()]).is_none());
+
+        let (o, r, path) = parse_deep_link("gitdrive://repo/sageajnz-create/GitDrive/src/main.ts").unwrap();
+        assert_eq!((o.as_str(), r.as_str(), path.as_str()), ("sageajnz-create", "GitDrive", "src/main.ts"));
+
+        let (o, r, path) = parse_deep_link("gitdrive://open?repo=me/demo&path=my%20folder/a%20b.txt").unwrap();
+        assert_eq!((o.as_str(), r.as_str(), path.as_str()), ("me", "demo", "my folder/a b.txt"));
+
+        assert!(parse_deep_link("gitdrive://repo/onlyowner").is_none());
+        assert!(parse_deep_link("https://github.com/me/demo").is_none());
     }
 
     #[test]

@@ -68,6 +68,15 @@ export interface DevicePoll {
   errorDescription: string | null;
 }
 
+export interface LaunchPayload {
+  kind: "upload" | "upload-here" | "open-url" | string;
+  paths: string[];
+  dir: string | null;
+  owner: string | null;
+  repo: string | null;
+  path: string | null;
+}
+
 export interface UploadSummary {
   uploaded: number;
   bytes: number;
@@ -160,7 +169,16 @@ export const api = {
     invoke<void>("download_repo_archive", { owner, repo, refName, destPath, transferId }),
 
   searchCode: (query: string) => invoke<SearchItem[]>("search_code", { query }),
+
+  takePendingLaunches: () => invoke<LaunchPayload[]>("take_pending_launches"),
+  shellIntegrationStatus: () => invoke<boolean>("shell_integration_status"),
+  shellIntegrationEnable: () => invoke<void>("shell_integration_enable"),
+  shellIntegrationDisable: () => invoke<void>("shell_integration_disable"),
 };
+
+export function onLaunchAction(cb: () => void): Promise<UnlistenFn> {
+  return listen("launch-action", () => cb());
+}
 
 export function onTransferProgress(
   cb: (p: TransferProgress) => void,
