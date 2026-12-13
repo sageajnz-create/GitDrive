@@ -1,0 +1,115 @@
+# GitDrive
+
+**Use your GitHub like Google Drive** — a native Windows app (Tauri 2 + Rust) with a Google Drive-style layout for managing files in your GitHub repositories.
+
+- Repositories are top-level folders; paths inside a repo are subfolders
+- Browse in grid or list view, with breadcrumbs, branch switching, sorting, and search (including GitHub code search)
+- Upload files and whole folders by dialog **or drag & drop**, with a transfers panel showing progress
+- Files **≥ 25 MB are stored with Git LFS** automatically (LFS Batch API + pointer files + managed `.gitattributes`); smaller files use the Contents API
+- Download files, folders as ZIP, or a whole repository archive — LFS files download their real contents
+- Preview images and text files inline, with a Drive-style details pane
+- Create/delete repositories, create folders, rename (files and folders), delete
+- Starred repositories and a Recent list (stored locally), storage summary per account
+
+## Screenshots
+
+Run the app and sign in (below) — first launch shows the token login screen.
+
+## Getting started
+
+### Prerequisites
+
+- Windows 10/11 with WebView2 (pre-installed on most Windows 11 systems; Tauri installs/bootstraps it for end users via the installer)
+- [Rust](https://www.rust-lang.org/tools/install) (stable, MSVC toolchain) and Node.js 18+ for building
+- Microsoft Visual Studio C++ Build Tools (for `cargo` linking) — the standard Tauri prerequisites
+
+### Run in development
+
+```bash
+npm install
+npm run tauri dev
+```
+
+### Build the installer / exe
+
+```bash
+npm run tauri build
+```
+
+Outputs land in `src-tauri/target/release/bundle/` (NSIS installer + MSI) and the standalone `gitdrive.exe` in `src-tauri/target/release/`.
+
+## Sign in
+
+### Recommended: "Continue with GitHub" (OAuth device flow)
+
+Click **Continue with GitHub** on the login screen. GitDrive opens `github.com/login/device` in your browser, shows a short code to enter there (exactly like signing in to GitHub CLI), and polls until you authorize it. Your password is only ever entered on github.com. The resulting OAuth token is validated and stored only in the **Windows credential store** for your user account.
+
+First time only, GitDrive needs a **Client ID** from an OAuth App registered to your GitHub account (the app walks you through it):
+
+1. On GitHub: **Settings → Developer settings → OAuth Apps → New OAuth App**
+2. Name `GitDrive`, Homepage URL `http://localhost`, Authorization callback URL `http://localhost` (device flow doesn't use it, but GitHub requires a value)
+3. Copy the **Client ID** into GitDrive — that's all it needs. No client secret is used or stored. The same Client ID can be reused on other machines via **Settings → Sign in with GitHub (OAuth)**.
+
+Requested scopes: `repo read:user`. Revoke access anytime under GitHub Settings → Applications.
+
+### Alternative: personal access token
+
+Paste a PAT into the login form instead (stored the same way):
+
+1. On GitHub: **Settings → Developer settings → Personal access tokens → Tokens (classic)**, scope **`repo`**
+2. (Fine-grained tokens: grant Contents, Metadata, Administration for create/delete repos, and Code search where available.)
+
+#### Distributing GitDrive: one-click sign-in for your users
+
+End users should never have to create an OAuth App or paste anything. Do this **once**, as the maintainer:
+
+1. Create an OAuth App under your own GitHub account (Settings → Developer settings → OAuth Apps → New OAuth App). Suggested values: name `GitDrive`, homepage your public repo URL (or `http://localhost` until the repo is public), callback URL `http://localhost`.
+2. Bake its **Client ID** into the build — either set the environment variable before building:
+   ```powershell
+   $env:GITDRIVE_OAUTH_CLIENT_ID = "your-client-id"
+   npm run tauri build
+   ```
+   or edit `EMBEDDED_OAUTH_CLIENT_ID` in `src-tauri/src/github.rs`, then rebuild.
+3. Ship that build. New users see **Continue with GitHub** → their browser opens github.com → they enter the short code (signing in with password, Google SSO, passkey, or 2FA — whatever their GitHub account uses) → done. No setup, no token pasting.
+
+A Client ID is a public identifier, not a secret — the device flow never uses a client secret, so there is nothing sensitive to protect. A Client ID a user saves in Settings always overrides the built-in one.
+
+## How it works
+
+| Drive idea | GitDrive/GitHub reality |
+|---|---|
+| Folder | Repository (top level) or a path inside a repo |
+| Empty folder | A hidden `.gitkeep` marker file (Git can't store empty directories); GitDrive hides these in listings |
+| Upload / rename / delete | Real commits via the GitHub Contents API (folder rename/delete = one commit per file) |
+| Large file | ≥ 25 MB → Git LFS Batch API upload, pointer file committed to Git, `.gitattributes` maintained at repo root |
+| Download folder | Built client-side as a ZIP from the Git Trees API (files ≥ 200 MB must be downloaded individually) |
+| Modified date for files | The Contents API doesn't expose per-file commit dates, so folder listings show “—”; repositories show their real updated date |
+
+## Project layout
+
+```
+src/                  Frontend (TypeScript, no framework)
+  api.ts              Typed Tauri command wrappers + transfer-progress events
+  main.ts             Drive-style UI: shell, grid/list views, details pane, modals, drag & drop
+  style.css           Drive-inspired styling
+src-tauri/
+  src/github.rs       GitHub + Git LFS client and all Tauri commands
+  src/storage.rs      Token storage via the Windows credential store (keyring crate)
+  src/lib.rs          App builder / command registration
+  tauri.conf.json     Window + bundling config
+```
+
+## Tech
+
+Tauri 2 · Rust (`reqwest` + rustls, `keyring`, `sha2`, `zip`) · Vite + TypeScript frontend (dialog & opener plugins, native drag-and-drop file paths).
+
+## Limitations (v1)
+
+- Per-file modified dates aren't available from the Contents API.
+- Renaming/moving a *non-LFS* file larger than 100 MB in-app is blocked — download, delete, re-upload (LFS files rename by copying the pointer).
+- Folder ZIP downloads load each file into memory; very large files are rejected with a message.
+- OAuth sign-in uses the device flow with a user-supplied OAuth App Client ID (no embedded credentials); PAT sign-in remains available as an alternative in Settings.
+
+## License
+
+MIT — see `LICENSE` if present, otherwise all rights reserved by the author for now. Replace before publishing.
