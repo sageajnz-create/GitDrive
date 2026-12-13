@@ -170,4 +170,6 @@ jobs:
             *.deb
             *.rpm
             *.AppImage
+            *.apk
+            *.zip
           fail_on_unmatched_files: false
