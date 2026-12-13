@@ -107,7 +107,8 @@ jobs:
       - name: Init Android project
         run: npm run tauri android init
       - name: Build APK (aarch64)
-        run: npm run tauri android build --apk --target aarch64
+        # NB: the `--` separator is required, otherwise npm swallows --apk/--target
+        run: npm run tauri -- android build --apk --target aarch64
         env:
           TAURI_ANDROID_SIGNING_KEYSTORE: ${{ secrets.TAURI_ANDROID_SIGNING_KEYSTORE }}
           TAURI_ANDROID_SIGNING_KEYSTORE_PASSWORD: ${{ secrets.TAURI_ANDROID_SIGNING_KEYSTORE_PASSWORD }}
@@ -122,7 +123,7 @@ jobs:
   ios:
     name: iOS simulator (best effort)
     continue-on-error: true
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -139,7 +140,7 @@ jobs:
       - name: Init iOS project
         run: npm run tauri ios init
       - name: Build simulator app (unsigned)
-        run: npm run tauri ios build --target aarch64-sim
+        run: npm run tauri -- ios build --target aarch64-sim
         env:
           CODE_SIGNING_ALLOWED: "NO"
       - name: Zip simulator .app
