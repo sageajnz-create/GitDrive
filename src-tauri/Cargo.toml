@@ -1,6 +1,6 @@
 [package]
 name = "gitdrive"
-version = "0.2.2"
+version = "0.2.3"
 description = "GitDrive — use GitHub like Google Drive"
 authors = ["GitDrive"]
 edition = "2021"

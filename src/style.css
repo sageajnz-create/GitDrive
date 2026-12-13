@@ -58,8 +58,8 @@ svg { flex: none; }
 }
 .login-note code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
 .login-steps { text-align: left; font-size: 13px; color: var(--text-2); line-height: 1.65; margin: 0 0 18px 18px; }
-.btn-oauth { height: 46px; font-size: 15px; background: #24292f; border-color: #24292f; color: #fff; width: 100%; }
-.btn-oauth:hover { background: #32383f; box-shadow: var(--shadow-1); }
+.btn.btn-oauth { height: 46px; font-size: 15px; background: #24292f; border-color: #24292f; color: #fff; width: 100%; }
+.btn.btn-oauth:hover { background: #32383f; box-shadow: var(--shadow-1); }
 .github-mark { fill: currentColor; flex: none; }
 .login-divider { display: flex; align-items: center; gap: 12px; color: var(--text-3); font-size: 12px; font-weight: 600; margin: 20px 0 16px; text-transform: uppercase; letter-spacing: .06em; }
 .login-divider::before, .login-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-2); }
