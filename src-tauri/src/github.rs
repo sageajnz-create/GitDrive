@@ -22,7 +22,7 @@ const VERSION_LINES: &str = "version https://git-lfs.github.com/spec/v1";
 /// settings → OAuth Apps), then either fill this constant or build with
 /// the GITDRIVE_OAUTH_CLIENT_ID environment variable set. A Client ID the
 /// user saves in Settings always takes precedence over these.
-const EMBEDDED_OAUTH_CLIENT_ID: &str = "";
+const EMBEDDED_OAUTH_CLIENT_ID: &str = "Ov23liyo6jL3XKHVJXFq";
 const BUILD_TIME_OAUTH_CLIENT_ID: Option<&str> = option_env!("GITDRIVE_OAUTH_CLIENT_ID");
 
 fn pick_client_id(
