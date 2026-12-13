@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   api,
   newTransferId,
+  onCloseRequested,
   onLaunchAction,
   onTransferProgress,
   type DevicePoll,
@@ -117,6 +118,9 @@ const P: Record<string, string> = {
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   lines: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/>',
   layers: '<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+  minus: '<path d="M5 12h14"/>',
+  square: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+  restore: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
 };
 
 function icon(name: string, size = 18): string {
@@ -506,6 +510,112 @@ function filterByQuery<T>(list: T[], hay: (x: T) => string): T[] {
 }
 
 // ---------------------------------------------------------------------------
+// Window behaviour: custom titlebar, tray, close/minimize preferences
+// ---------------------------------------------------------------------------
+
+function getMinBehavior(): string {
+  return loadJson<string>("gitdrive:min-behavior", "tray");
+}
+function getCloseBehavior(): string {
+  return loadJson<string>("gitdrive:close-behavior", "ask");
+}
+
+function titlebarHtml(): string {
+  return `
+    <div class="titlebar" data-tauri-drag-region>
+      ${driveLogo(17)}
+      <span class="tb-title">GitDrive</span>
+      <div class="win-btns">
+        <button class="win-btn" data-win="minimize" title="Minimize">${icon("minus", 15)}</button>
+        <button class="win-btn" data-win="maximize" title="Maximize / restore"><span id="win-max-icon">${icon("square", 13)}</span></button>
+        <button class="win-btn close" data-win="close" title="Close">${icon("x", 16)}</button>
+      </div>
+    </div>`;
+}
+
+async function updateMaximizeIcon() {
+  const span = el("win-max-icon");
+  if (!span) return;
+  try {
+    const max = await getCurrentWindow().isMaximized();
+    span.innerHTML = icon(max ? "restore" : "square", 13);
+  } catch {
+    /* window API unavailable */
+  }
+}
+
+async function decideClose() {
+  const behavior = getCloseBehavior();
+  if (behavior === "tray") {
+    await getCurrentWindow().hide();
+    return;
+  }
+  if (behavior === "quit") {
+    await api.quitApp();
+    return;
+  }
+  const modal = openModal(`
+    <div class="modal-head"><h2>Close GitDrive?</h2><button class="icon-btn" data-x>${icon("x", 18)}</button></div>
+    <div class="modal-body">
+      <p class="body-text">You can hide GitDrive to the system tray (it keeps running in the background — click its tray icon to bring it back), or quit it completely.</p>
+      <label class="switch-row" id="close-remember-row">
+        <span class="sw-text"><b>Don't ask again</b><span>Remember this choice (change it anytime in Settings)</span></span>
+        <span class="switch" id="close-remember-sw"></span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" data-x>Cancel</button>
+      <button class="btn danger" id="close-quit">${icon("x", 16)} Quit</button>
+      <button class="btn primary" id="close-tray">${icon("check", 16)} Hide to tray</button>
+    </div>`);
+  let remember = false;
+  let finished = false;
+  const done = (action: "tray" | "quit" | "cancel") => {
+    if (finished) return;
+    finished = true;
+    modalDismiss = null;
+    closeModal();
+    if (action === "cancel") return;
+    if (remember) saveJson("gitdrive:close-behavior", action);
+    if (action === "tray") void getCurrentWindow().hide();
+    else void api.quitApp();
+  };
+  modalDismiss = () => done("cancel");
+  modal.querySelector("#close-remember-row")?.addEventListener("click", () => {
+    remember = !remember;
+    modal.querySelector("#close-remember-sw")?.classList.toggle("on", remember);
+  });
+  modal.querySelector("#close-tray")?.addEventListener("click", () => done("tray"));
+  modal.querySelector("#close-quit")?.addEventListener("click", () => done("quit"));
+  modal.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", () => done("cancel")));
+}
+
+function initWindowControls() {
+  document.addEventListener("click", async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-win]");
+    if (!btn) return;
+    const win = getCurrentWindow();
+    try {
+      if (btn.dataset.win === "minimize") {
+        if (getMinBehavior() === "tray") await win.hide();
+        else await win.minimize();
+      } else if (btn.dataset.win === "maximize") {
+        await win.toggleMaximize();
+        await updateMaximizeIcon();
+      } else if (btn.dataset.win === "close") {
+        await win.close();
+      }
+    } catch (err) {
+      console.error("[GitDrive] window control failed:", err);
+    }
+  });
+  void getCurrentWindow()
+    .onResized(() => void updateMaximizeIcon())
+    .catch(() => {});
+  void onCloseRequested(() => void decideClose());
+}
+
+// ---------------------------------------------------------------------------
 // Shell rendering
 // ---------------------------------------------------------------------------
 
@@ -518,6 +628,7 @@ function buildShell() {
   if (!app) return;
   const u = state.user;
   app.innerHTML = `
+    ${titlebarHtml()}
     <header class="topbar">
       <div class="brand">${driveLogo(30)}<span>Git<span class="accent">Drive</span></span><small>TAURI</small></div>
       <div class="searchbox">
@@ -582,6 +693,7 @@ function buildShell() {
   renderCrumbsViewbar();
   renderContent();
   attachContentEvents();
+  void updateMaximizeIcon();
 }
 
 async function signOut() {
@@ -1059,6 +1171,26 @@ function renderSettings(content: HTMLElement) {
         </div>
       </div>
 
+      <div class="settings-section desktop-only-setting">
+        <h3>${icon("layers", 18)} Window &amp; tray</h3>
+        <p class="sec-sub">GitDrive can live in the system tray (notification area) instead of quitting. Click the tray icon to show/hide the window; right-click it for Open / Upload files… / Quit.</p>
+        <div class="field">
+          <label>Minimize button</label>
+          <select class="select" id="set-min-behavior">
+            <option value="tray" ${getMinBehavior() === "tray" ? "selected" : ""}>Hide to tray</option>
+            <option value="minimize" ${getMinBehavior() === "minimize" ? "selected" : ""}>Minimize normally (to taskbar)</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label>Close button</label>
+          <select class="select" id="set-close-behavior">
+            <option value="ask" ${getCloseBehavior() === "ask" ? "selected" : ""}>Ask every time</option>
+            <option value="tray" ${getCloseBehavior() === "tray" ? "selected" : ""}>Hide to tray</option>
+            <option value="quit" ${getCloseBehavior() === "quit" ? "selected" : ""}>Quit GitDrive</option>
+          </select>
+        </div>
+      </div>
+
       <div class="settings-section">
         <h3>${icon("external", 18)} Windows Explorer integration</h3>
         <p class="sec-sub">Adds <b>Upload to GitHub with GitDrive</b> to Explorer right-click menus for files and folders, an <b>Upload files to GitHub…</b> action on folder backgrounds, and the <span class="mono">gitdrive://</span> link handler (e.g. <span class="mono">gitdrive://repo/owner/name/path</span> opens that folder in GitDrive). On Windows 11 these appear under <b>Show more options</b>. Explorer uploads go to your most recently opened repository and folder. Current status: <b id="set-shell-status">checking…</b></p>
@@ -1175,6 +1307,14 @@ function renderSettings(content: HTMLElement) {
       if (btn) btn.disabled = false;
       await refreshShellStatus();
     }
+  });
+  el("set-min-behavior")?.addEventListener("change", (e) => {
+    saveJson("gitdrive:min-behavior", (e.target as HTMLSelectElement).value);
+    toast("Minimize-button behavior saved.", "success");
+  });
+  el("set-close-behavior")?.addEventListener("change", (e) => {
+    saveJson("gitdrive:close-behavior", (e.target as HTMLSelectElement).value);
+    toast("Close-button behavior saved.", "success");
   });
   el("set-oauth-save")?.addEventListener("click", async () => {
     const input = el("set-oauth-client-id") as HTMLInputElement | null;
@@ -2647,6 +2787,7 @@ function buildLogin(error?: string) {
   const app = el("app");
   if (!app) return;
   app.innerHTML = `
+    ${titlebarHtml()}
     <div class="login-wrap">
       <div class="login-card">
         <div class="login-logo">${driveLogo(56)}</div>
@@ -2712,6 +2853,7 @@ function buildLogin(error?: string) {
 // ---------------------------------------------------------------------------
 
 function setupGlobalChrome() {
+  initWindowControls();
   const toasts = document.createElement("div");
   toasts.id = "toasts-root";
   toasts.className = "toasts";

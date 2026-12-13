@@ -26,6 +26,7 @@ pub fn init_data_dir(path: PathBuf) {
     let _ = DATA_DIR.set(path);
 }
 
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos", target_os = "ios")))]
 fn data_dir() -> PathBuf {
     DATA_DIR
         .get()

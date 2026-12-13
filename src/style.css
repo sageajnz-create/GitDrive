@@ -37,8 +37,23 @@ a:hover { text-decoration: underline; }
 svg { flex: none; }
 
 /* ---------- Login ---------- */
+/* ---------- Custom titlebar (frameless window, tray apps) ---------- */
+.titlebar {
+  height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px;
+  background: var(--surface); user-select: none; position: relative; z-index: 50;
+  border-bottom: 1px solid var(--border-2);
+}
+.tb-title { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.win-btns { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.win-btn {
+  width: 44px; height: 30px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-2); border-radius: 6px; -webkit-app-region: no-drag;
+}
+.win-btn:hover { background: var(--surface-2); color: var(--text); }
+.win-btn.close:hover { background: #e81123; color: #fff; }
+
 .login-wrap {
-  height: 100%; display: flex; align-items: center; justify-content: center;
+  height: calc(100% - 36px); display: flex; align-items: center; justify-content: center;
   background: linear-gradient(150deg, #eef4fc 0%, #f8f9fa 55%, #f3eefd 100%);
   padding: 24px;
 }
@@ -106,7 +121,7 @@ svg { flex: none; }
 .user-chip .uname { font-weight: 600; font-size: 13.5px; }
 
 /* ---------- Layout ---------- */
-.layout { display: flex; height: calc(100% - 58px); }
+.layout { display: flex; height: calc(100% - 94px); }
 .sidebar {
   width: 262px; flex: none; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px;
   overflow-y: auto;
@@ -452,6 +467,10 @@ kbd {
 
 /* ---------- Narrow screens (phones / small windows) ---------- */
 @media (max-width: 820px) {
+  .titlebar { display: none; }
+  .layout { height: calc(100% - 58px); }
+  .login-wrap { height: 100%; }
+  .desktop-only-setting { display: none; }
   .sidebar { width: 70px; padding: 12px 8px; }
   .sidebar .nav-item span,
   .sidebar .side-label,

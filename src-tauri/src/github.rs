@@ -4,7 +4,18 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Write as StdWrite;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+
+/// Set when the user explicitly quits (tray menu / close dialog), so the
+/// close-request interception in lib.rs lets the window actually close.
+pub static QUITTING: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -57,7 +68,7 @@ fn has_builtin_client_id() -> bool {
 
 /// Appends a timestamped line to %LOCALAPPDATA%\GitDrive\gitdrive.log.
 /// Never logs tokens or file contents — endpoints, statuses, and timings only.
-fn log_line(msg: &str) {
+pub fn log_line(msg: &str) {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);

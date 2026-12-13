@@ -26,7 +26,9 @@ static const GUID IID_GitDriveVerb = {0xB8E1C4D2, 0x3F5A, 0x4E8B, {0x9C, 0x1D, 0
 static LONG g_dllRef = 0;
 static HMODULE g_hModule = nullptr;
 
-class ExplorerVerb final : public IExplorerCommand, public IInitializeCommand, public IObjectWithSite {
+class CommandEnum; // defined after ExplorerVerb (its Next() creates verbs)
+
+class ExplorerVerb final : public IExplorerCommand, public IExplorerCommandProvider, public IInitializeCommand, public IObjectWithSite {
 public:
     ExplorerVerb() { InterlockedIncrement(&g_dllRef); }
     ~ExplorerVerb() { InterlockedDecrement(&g_dllRef); }
@@ -37,6 +39,8 @@ public:
         *ppv = nullptr;
         if (riid == IID_IUnknown || riid == IID_IExplorerCommand) {
             *ppv = static_cast<IExplorerCommand*>(this);
+        } else if (riid == IID_IExplorerCommandProvider) {
+            *ppv = static_cast<IExplorerCommandProvider*>(this);
         } else if (riid == IID_IInitializeCommand) {
             *ppv = static_cast<IInitializeCommand*>(this);
         } else if (riid == IID_IObjectWithSite) {
@@ -55,11 +59,11 @@ public:
     }
 
     // IExplorerCommand
-    HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*, LPWSTR* title) override {
+    HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray* array, LPWSTR* title) override {
         if (!title) return E_POINTER;
         std::wstring folder;
         std::vector<std::wstring> items;
-        Collect(items, folder);
+        Collect(array, items, folder);
         *title = SysAllocString(items.empty() ? L"Upload files to GitHub…" : L"Upload to GitHub with GitDrive");
         return *title ? S_OK : E_OUTOFMEMORY;
     }
@@ -84,10 +88,10 @@ public:
         if (ppEnum) *ppEnum = nullptr;
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray*, IBindCtx*) override {
+    HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray* array, IBindCtx*) override {
         std::wstring folder;
         std::vector<std::wstring> items;
-        Collect(items, folder);
+        Collect(array, items, folder);
         std::wstring exe = ExePath();
         if (exe.empty()) return E_FAIL;
         std::wstring args;
@@ -112,6 +116,16 @@ public:
         if (!flags) return E_POINTER;
         *flags = ECF_DEFAULT;
         return S_OK;
+    }
+
+    // IExplorerCommandProvider (GetCommands defined out-of-line below,
+    // after CommandEnum; GetCommand is inline)
+    HRESULT STDMETHODCALLTYPE GetCommands(IUnknown* site, REFIID riid, void** ppv) override;
+    HRESULT STDMETHODCALLTYPE GetCommand(REFGUID commandId, REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        *ppv = nullptr;
+        if (commandId != IID_GitDriveVerb) return E_NOINTERFACE;
+        return QueryInterface(riid, ppv);
     }
 
     // IInitializeCommand
@@ -181,12 +195,15 @@ private:
     }
 
     // Selected items (file/folder verbs) or, for background verbs, the folder.
-    void Collect(std::vector<std::wstring>& items, std::wstring& folder) {
+    void Collect(IShellItemArray* provided, std::vector<std::wstring>& items, std::wstring& folder) {
         items.clear();
         folder.clear();
-        if (!_site) return;
-        ComPtr<IShellItemArray> arr;
-        if (SUCCEEDED(_site.As(&arr)) && arr) {
+        ComPtr<IShellItemArray> arrOwned;
+        IShellItemArray* arr = provided;
+        if (!arr && _site && SUCCEEDED(_site.As(&arrOwned))) {
+            arr = arrOwned.Get();
+        }
+        if (arr) {
             DWORD count = 0;
             if (SUCCEEDED(arr->GetCount(&count))) {
                 for (DWORD i = 0; i < count; ++i) {
@@ -199,6 +216,7 @@ private:
             }
             if (!items.empty()) return;
         }
+        if (!_site) return;
         ComPtr<IShellItem> folderItem;
         if (SUCCEEDED(_site.As(&folderItem)) && folderItem) {
             ItemPath(folderItem.Get(), folder);
@@ -209,6 +227,78 @@ private:
     ComPtr<IUnknown> _site;
     ComPtr<IPropertyBag> _props;
 };
+
+class CommandEnum final : public IEnumExplorerCommand {
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        *ppv = nullptr;
+        if (riid == IID_IUnknown || riid == IID_IEnumExplorerCommand) {
+            *ppv = static_cast<IEnumExplorerCommand*>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&_ref); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG r = InterlockedDecrement(&_ref);
+        if (r == 0) delete this;
+        return r;
+    }
+    HRESULT STDMETHODCALLTYPE Next(ULONG celt, IExplorerCommand** commands, ULONG* fetched) override {
+        if (!commands) return E_POINTER;
+        ULONG done = 0;
+        while (done < celt && _index < 1) {
+            auto* v = new ExplorerVerb();
+            HRESULT hr = v->QueryInterface(IID_IExplorerCommand, reinterpret_cast<void**>(&commands[done]));
+            v->Release();
+            _index++;
+            if (FAILED(hr)) { commands[done] = nullptr; break; }
+            done++;
+        }
+        if (fetched) *fetched = done;
+        return done == celt ? S_OK : S_FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE Skip(ULONG celt) override {
+        ULONG avail = 1 - _index;
+        if (celt <= avail) { _index += celt; return S_OK; }
+        _index = 1;
+        return S_FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE Reset() override { _index = 0; return S_OK; }
+    HRESULT STDMETHODCALLTYPE Clone(IEnumExplorerCommand** ppEnum) override {
+        if (!ppEnum) return E_POINTER;
+        auto* e = new CommandEnum();
+        e->_index = _index;
+        *ppEnum = static_cast<IEnumExplorerCommand*>(e);
+        return S_OK;
+    }
+private:
+    LONG _ref = 1;
+    ULONG _index = 0;
+};
+
+HRESULT STDMETHODCALLTYPE ExplorerVerb::GetCommands(IUnknown* site, REFIID riid, void** ppv) {
+    if (!ppv) return E_POINTER;
+    *ppv = nullptr;
+    if (site) {
+        _site.Reset();
+        site->AddRef();
+        _site.Attach(site);
+    }
+    if (riid == IID_IEnumExplorerCommand) {
+        auto* e = new CommandEnum();
+        *ppv = static_cast<IEnumExplorerCommand*>(e);
+        return S_OK;
+    }
+    if (riid == IID_IExplorerCommand || riid == IID_IUnknown) {
+        *ppv = static_cast<IExplorerCommand*>(this);
+        AddRef();
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
 
 class ClassFactory final : public IClassFactory {
 public:

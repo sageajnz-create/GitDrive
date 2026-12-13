@@ -37,7 +37,93 @@ pub fn run() {
             if let Ok(dir) = app.path().app_data_dir() {
                 storage::init_data_dir(dir);
             }
+            #[cfg(desktop)]
+            {
+                use tauri::image::Image;
+                use tauri::menu::MenuBuilder;
+                use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+                fn show_main(app: &tauri::AppHandle) {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.show();
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                }
+
+                let handle = app.handle().clone();
+                match Image::from_bytes(include_bytes!("../icons/icon.png")) {
+                    Ok(icon) => {
+                        let menu = MenuBuilder::new(&handle)
+                            .text("open", "Open GitDrive")
+                            .text("upload", "Upload files…")
+                            .separator()
+                            .text("quit", "Quit GitDrive")
+                            .build();
+                        match menu {
+                            Ok(menu) => {
+                                let built = TrayIconBuilder::new()
+                                    .icon(icon)
+                                    .menu(&menu)
+                                    .tooltip("GitDrive")
+                                    .on_menu_event(|app, event| match event.id().as_ref() {
+                                        "open" => show_main(app),
+                                        "upload" => {
+                                            show_main(app);
+                                            github::enqueue_launch(github::LaunchPayload {
+                                                kind: "upload-here".into(),
+                                                paths: Vec::new(),
+                                                dir: None,
+                                                owner: None,
+                                                repo: None,
+                                                path: None,
+                                            });
+                                            let _ = app.emit("launch-action", ());
+                                        }
+                                        "quit" => {
+                                            github::QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+                                            app.exit(0);
+                                        }
+                                        _ => {}
+                                    })
+                                    .on_tray_icon_event(|tray, event| {
+                                        if let TrayIconEvent::Click {
+                                            button: MouseButton::Left,
+                                            button_state: MouseButtonState::Up,
+                                            ..
+                                        } = event
+                                        {
+                                            let app = tray.app_handle();
+                                            if let Some(w) = app.get_webview_window("main") {
+                                                if w.is_visible().unwrap_or(false) {
+                                                    let _ = w.hide();
+                                                } else {
+                                                    let _ = w.show();
+                                                    let _ = w.set_focus();
+                                                }
+                                            }
+                                        }
+                                    })
+                                    .build(&handle);
+                                if let Err(e) = built {
+                                    github::log_line(&format!("tray icon failed: {e}"));
+                                }
+                            }
+                            Err(e) => github::log_line(&format!("tray menu failed: {e}")),
+                        }
+                    }
+                    Err(e) => github::log_line(&format!("tray icon image failed: {e}")),
+                }
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !github::QUITTING.load(std::sync::atomic::Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.emit("close-requested", ());
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             github::auth_has_token,
@@ -69,6 +155,7 @@ pub fn run() {
             github::download_folder_zip,
             github::download_repo_archive,
             github::search_code,
+            github::quit_app,
             github::take_pending_launches,
             github::shell_integration_status,
             github::shell_integration_enable,

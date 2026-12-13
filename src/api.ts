@@ -170,11 +170,16 @@ export const api = {
 
   searchCode: (query: string) => invoke<SearchItem[]>("search_code", { query }),
 
+  quitApp: () => invoke<void>("quit_app"),
   takePendingLaunches: () => invoke<LaunchPayload[]>("take_pending_launches"),
   shellIntegrationStatus: () => invoke<boolean>("shell_integration_status"),
   shellIntegrationEnable: () => invoke<void>("shell_integration_enable"),
   shellIntegrationDisable: () => invoke<void>("shell_integration_disable"),
 };
+
+export function onCloseRequested(cb: () => void): Promise<UnlistenFn> {
+  return listen("close-requested", () => cb());
+}
 
 export function onLaunchAction(cb: () => void): Promise<UnlistenFn> {
   return listen("launch-action", () => cb());
