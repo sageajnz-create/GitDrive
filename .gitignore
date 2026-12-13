@@ -11,6 +11,17 @@ node_modules
 dist
 src-tauri/target
 src-tauri/gen
+# Native context-menu build outputs (rebuild via native-context-menu/build.ps1)
+src-tauri/resources/*.dll
+src-tauri/resources/*.lib
+src-tauri/resources/*.exp
+# The shipped context-menu DLL is committed so Linux/macOS CI builds (where
+# the MSVC build script can't run) still have the resource file present.
+!src-tauri/resources/GitDriveContextMenu.dll
+*.obj
+# MSIX dev signing material (packaging/build-msix.ps1 regenerates locally)
+packaging/devcert.pfx
+packaging/devcert.cer
 dist-ssr
 *.local
 

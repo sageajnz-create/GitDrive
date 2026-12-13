@@ -104,6 +104,40 @@ src-tauri/
 
 Tauri 2 · Rust (`reqwest` + rustls, `keyring`, `sha2`, `zip`) · Vite + TypeScript frontend (dialog & opener plugins, native drag-and-drop file paths).
 
+## Platforms
+
+GitDrive is a Tauri 2 app, so the same codebase targets desktop and mobile. Native installers are built by GitHub Actions (`.github/workflows/release.yml`, on `v*` tags or manual dispatch); nothing is cross-compiled from the wrong OS.
+
+| Platform | Artifact | Notes |
+|---|---|---|
+| Windows | NSIS `.exe` + MSI (local builds), MSIX via `packaging/build-msix.ps1` | Explorer context-menu COM server included |
+| Linux | `.deb`, `.rpm`, AppImage | Tokens stored in the kernel keyring (per login session — you may need to sign in again after reboot; OAuth flow is one click). Build locally with the dependencies below |
+| Android | APK (aarch64) via CI or `tauri android build` | Needs JDK 17 + Android SDK/NDK locally; release signing via `TAURI_ANDROID_SIGNING_*` secrets. Tokens fall back to app-private file storage. File-picker paths from other apps may be content URIs — local-file upload works best for paths the OS exposes directly |
+| iOS | Simulator build via CI (macOS runner) | iOS can only be built on macOS with Xcode. Device distribution needs an Apple Developer signing identity/provisioning profile; the simulator build is unsigned |
+
+### Linux (build locally)
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+  librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev patchelf file
+npm ci && npm run tauri build   # deb + AppImage (rpm if rpmbuild is installed)
+```
+
+### Android (build locally)
+
+Install JDK 17, the Android SDK (platform 34, build-tools) and NDK 26, add the Rust targets, then:
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+npm ci
+npm run tauri android init
+npm run tauri android build --apk --target aarch64
+```
+
+### iOS (build locally)
+
+On a Mac with Xcode: `npm ci && npm run tauri ios init && npm run tauri ios build --target aarch64-sim` (simulator, unsigned) or `--target aarch64` with your signing identity configured for device builds.
+
 ## Limitations (v1)
 
 - Per-file modified dates aren't available from the Contents API.

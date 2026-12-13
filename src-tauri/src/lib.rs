@@ -10,8 +10,13 @@ pub fn run() {
         github::enqueue_launch(p);
     }
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+    let mut builder = tauri::Builder::default();
+
+    // Single-instance + focus/forward launching is a desktop-only concern;
+    // mobile OSes already deliver one activity per app.
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
                 let _ = w.unminimize();
@@ -22,9 +27,18 @@ pub fn run() {
                 github::enqueue_launch(p);
                 let _ = app.emit("launch-action", ());
             }
-        }))
+        }));
+    }
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            if let Ok(dir) = app.path().app_data_dir() {
+                storage::init_data_dir(dir);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             github::auth_has_token,
             github::auth_clear_token,

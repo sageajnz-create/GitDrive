@@ -1,6 +1,6 @@
 [package]
 name = "gitdrive"
-version = "0.3.0"
+version = "0.5.0"
 description = "GitDrive — use GitHub like Google Drive"
 authors = ["GitDrive"]
 edition = "2021"
@@ -16,18 +16,35 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
-tauri-plugin-single-instance = "2"
-winreg = "0.52"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 base64 = "0.22"
 sha2 = "0.10"
 hex = "0.4"
-keyring = { version = "3", features = ["windows-native"] }
 tokio = { version = "1", features = ["fs", "io-util", "rt", "time"] }
 tokio-util = { version = "0.7", features = ["io"] }
 zip = "0.6"
+
+# Desktop-only: registry access and the single-instance lock have no
+# mobile equivalents (single-instance is also not applicable on mobile).
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+
+# Credential-store backends per platform. keyring v3 needs an explicit
+# platform feature enabled, otherwise it silently falls back to an
+# in-memory mock store (tokens would not persist). Android has no keyring
+# backend, so storage.rs falls back to a private file there.
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["linux-native"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
 
 [profile.release]
 codegen-units = 1

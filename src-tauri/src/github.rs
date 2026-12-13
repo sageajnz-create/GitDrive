@@ -2064,6 +2064,8 @@ const SHELL_VERBS: [(&str, &str, &str); 3] = [
     (r"Software\Classes\Directory\Background\shell\GitDrive.UploadHere", "Upload files to GitHub…", "--upload-here \"%V\""),
 ];
 
+const CONTEXT_MENU_CLSID: &str = "{7A3F9C21-5B4E-4D6A-9E02-1F5C8A3B7D4E}";
+
 #[tauri::command]
 pub fn shell_integration_status() -> bool {
     #[cfg(windows)]
@@ -2072,6 +2074,9 @@ pub fn shell_integration_status() -> bool {
         use winreg::RegKey;
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         hkcu.open_subkey(r"Software\Classes\*\shell\GitDrive.Upload").is_ok()
+            || hkcu
+                .open_subkey(format!(r"Software\Classes\CLSID\{CONTEXT_MENU_CLSID}"))
+                .is_ok()
     }
     #[cfg(not(windows))]
     {
@@ -2134,6 +2139,66 @@ pub fn shell_integration_enable() -> Result<(), String> {
             .map_err(|e| format!("Registry create failed for protocol command: {e}"))?;
         cmd.set_value("", &format!("\"{exe}\" --open-url \"%1\""))
             .map_err(|e| e.to_string())?;
+
+        // Modern Windows 11 context menu (IExplorerCommand COM server).
+        // Registered per-user; shows in the modern menu, unlike classic verbs.
+        let dll_path = std::env::current_exe().ok().and_then(|p| {
+            let dir = p.parent()?;
+            // Tauri installs bundle resources into a "resources" subfolder.
+            let in_resources = dir.join("resources").join("GitDriveContextMenu.dll");
+            if in_resources.exists() {
+                Some(in_resources)
+            } else {
+                let beside = dir.join("GitDriveContextMenu.dll");
+                if beside.exists() { Some(beside) } else { None }
+            }
+        });
+        match dll_path.filter(|p| p.exists()) {
+            Some(dll) => {
+                let dll_str = dll.to_string_lossy().to_string();
+                let (clsid_key, _) = hkcu
+                    .create_subkey(format!(r"Software\Classes\CLSID\{CONTEXT_MENU_CLSID}"))
+                    .map_err(|e| format!("Registry CLSID create failed: {e}"))?;
+                let (inproc, _) = clsid_key
+                    .create_subkey("InprocServer32")
+                    .map_err(|e| e.to_string())?;
+                inproc.set_value("", &dll_str).map_err(|e| e.to_string())?;
+                inproc
+                    .set_value("ThreadingModel", &"Apartment")
+                    .map_err(|e| e.to_string())?;
+                let (progid, _) = clsid_key
+                    .create_subkey("ProgID")
+                    .map_err(|e| e.to_string())?;
+                progid.set_value("", &"GitDrive.UploadVerb").map_err(|e| e.to_string())?;
+                let (approved, _) = hkcu
+                    .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved")
+                    .map_err(|e| e.to_string())?;
+                approved.set_value(CONTEXT_MENU_CLSID, &"GitDrive").map_err(|e| e.to_string())?;
+                for parent in [
+                    r"Software\Classes\*\shellex\ContextMenuHandlers",
+                    r"Software\Classes\Directory\shellex\ContextMenuHandlers",
+                    r"Software\Classes\Directory\Background\shellex\ContextMenuHandlers",
+                ] {
+                    let (handlers, _) = hkcu
+                        .create_subkey(parent)
+                        .map_err(|e| format!("Registry create failed for {parent}: {e}"))?;
+                    // Remove the legacy value-on-parent form if present from older builds.
+                    let _ = handlers.delete_value("GitDrive");
+                    // IExplorerCommand handlers register as a subkey whose
+                    // default value is the CLSID string.
+                    let (handler, _) = handlers
+                        .create_subkey("GitDrive")
+                        .map_err(|e| format!("Registry create failed for {parent}\\GitDrive: {e}"))?;
+                    handler
+                        .set_value("", &CONTEXT_MENU_CLSID)
+                        .map_err(|e| e.to_string())?;
+                }
+                log_line("shell_integration: modern context menu registered");
+            }
+            None => {
+                log_line("shell_integration: GitDriveContextMenu.dll not found next to exe; classic verbs only");
+            }
+        }
         log_line("shell_integration: enabled");
         Ok(())
     }
@@ -2168,6 +2233,29 @@ pub fn shell_integration_disable() -> Result<(), String> {
             if classes.open_subkey("gitdrive").is_ok() {
                 delete_tree(&classes, "gitdrive")?;
             }
+        }
+        // Modern context menu: CLSID, handler values, allowlist entry.
+        if let Ok(clsid_root) = hkcu.open_subkey(r"Software\Classes\CLSID") {
+            if clsid_root.open_subkey(CONTEXT_MENU_CLSID).is_ok() {
+                delete_tree(&clsid_root, CONTEXT_MENU_CLSID)?;
+            }
+        }
+        for parent in [
+            r"Software\Classes\*\shellex\ContextMenuHandlers",
+            r"Software\Classes\Directory\shellex\ContextMenuHandlers",
+            r"Software\Classes\Directory\Background\shellex\ContextMenuHandlers",
+        ] {
+            if let Ok(handlers) = hkcu.open_subkey(parent) {
+                let _ = handlers.delete_value("GitDrive");
+                if handlers.open_subkey("GitDrive").is_ok() {
+                    let _ = delete_tree(&handlers, "GitDrive");
+                }
+            }
+        }
+        if let Ok(approved) =
+            hkcu.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved")
+        {
+            let _ = approved.delete_value(CONTEXT_MENU_CLSID);
         }
         log_line("shell_integration: disabled");
         Ok(())

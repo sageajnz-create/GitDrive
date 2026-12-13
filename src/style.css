@@ -443,3 +443,36 @@ kbd {
 .mono { font-family: Consolas, "Cascadia Code", monospace; }
 .muted { color: var(--text-2); }
 .small { font-size: 12.5px; }
+
+/* ---------- Touch devices: hover-only affordances must be visible ---------- */
+@media (hover: none) {
+  .card-menu-btn { display: inline-flex; }
+  .card-check { display: flex; }
+}
+
+/* ---------- Narrow screens (phones / small windows) ---------- */
+@media (max-width: 820px) {
+  .sidebar { width: 70px; padding: 12px 8px; }
+  .sidebar .nav-item span,
+  .sidebar .side-label,
+  .sidebar .side-repo span,
+  .sidebar .storage-box,
+  .sidebar .side-links button span { display: none; }
+  .nav-item { justify-content: center; padding: 0; border-radius: 12px; }
+  .side-repo { justify-content: center; padding: 6px 0; }
+  .btn-new { padding: 0 13px; }
+  .btn-new span { display: none; }
+  .content { padding: 6px 14px 90px; }
+  #crumbs, #viewbar { padding-left: 14px; padding-right: 14px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
+  .brand small, .user-chip .uname { display: none; }
+  .crumbs { font-size: 17px; }
+  .table-head, .trow { min-width: 560px; }
+  .content { overflow-x: auto; }
+  .details {
+    position: fixed; top: 58px; right: 0; bottom: 0; z-index: 60;
+    width: min(330px, 92vw); box-shadow: var(--shadow-2);
+  }
+  .transfers { width: calc(100vw - 24px); right: 12px; }
+  .toasts { max-width: calc(100vw - 24px); }
+}

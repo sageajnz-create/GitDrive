@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  IgnorableNamespaces="uap rescap desktop com">
+  <Identity
+    Name="com.gitdrive.app"
+    Publisher="CN=GitDrive Dev"
+    Version="__VERSION__"
+    ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>GitDrive</DisplayName>
+    <PublisherDisplayName>sageajnz-create</PublisherDisplayName>
+    <Logo>Assets\Square150x150Logo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-US" />
+  </Resources>
+  <Applications>
+    <Application Id="GitDrive" Executable="gitdrive.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="GitDrive"
+        Description="Use GitHub like Google Drive"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="gitdrive">
+            <uap:DisplayName>GitDrive</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+        <com:Extension Category="windows.fileExplorerContextMenus">
+          <com:FileExplorerContextMenus>
+            <com:ItemType Type="*">
+              <com:Verb Id="GitDriveUpload" Clsid="{7A3F9C21-5B4E-4D6A-9E02-1F5C8A3B7D4E}" />
+            </com:ItemType>
+            <com:ItemType Type="Directory">
+              <com:Verb Id="GitDriveUpload" Clsid="{7A3F9C21-5B4E-4D6A-9E02-1F5C8A3B7D4E}" />
+            </com:ItemType>
+            <com:ItemType Type="Directory\Background">
+              <com:Verb Id="GitDriveUpload" Clsid="{7A3F9C21-5B4E-4D6A-9E02-1F5C8A3B7D4E}" />
+            </com:ItemType>
+          </com:FileExplorerContextMenus>
+        </com:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="GitDriveContextMenu.dll" DisplayName="GitDrive context menu">
+              <com:Class Id="{7A3F9C21-5B4E-4D6A-9E02-1F5C8A3B7D4E}" DisplayName="GitDrive.UploadVerb" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
