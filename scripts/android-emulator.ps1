@@ -39,12 +39,22 @@ if ($avds -notmatch [regex]::Escape($AvdName)) {
 }
 
 & $adb start-server 2>$null | Out-Null
-$serial = (& $adb devices 2>$null | Select-String "^emulator-\d+\s+device" | ForEach-Object { ($_ -split "\s+")[0] } | Select-Object -First 1)
-if (-not $serial) {
+function Find-EmulatorSerial {
+    $dev = & $adb devices 2>$null | Out-String
+    $m = [regex]::Match($dev, '(?m)^(emulator-\d+)\s+device\s*$')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return $null
+}
+$serial = Find-EmulatorSerial
+for ($i = 0; $i -lt 6 -and -not $serial; $i++) { Start-Sleep -Seconds 5; $serial = Find-EmulatorSerial }
+$qemuRunning = Get-Process "qemu-system-x86_64" -ErrorAction SilentlyContinue
+if (-not $serial -and -not $qemuRunning) {
     "starting emulator $AvdName..."
     Start-Process $emuExe -ArgumentList "-avd", $AvdName, "-no-snapshot-save"
-    Start-Sleep -Seconds 3
-    $serial = (& $adb devices 2>$null | Select-String "^emulator-\d+" | ForEach-Object { ($_ -split "\s+")[0] } | Select-Object -First 1)
+    for ($i = 0; $i -lt 12 -and -not $serial; $i++) { Start-Sleep -Seconds 5; $serial = Find-EmulatorSerial }
+}
+if (-not $serial -and $qemuRunning) {
+    "emulator process is running but adb serial not ready yet — boot wait will keep polling"
 }
 
 # Park the emulator window on the second monitor (when present).
@@ -85,8 +95,11 @@ public class EmuWin {
 $deadline = (Get-Date).AddSeconds($BootTimeoutSec)
 $booted = $false
 while ((Get-Date) -lt $deadline) {
-    $state = (& $adb -s $serial shell getprop sys.boot_completed 2>$null | Select-Object -First 1)
-    if ($state -eq "1") { $booted = $true; break }
+    if (-not $serial) { $serial = Find-EmulatorSerial }
+    if ($serial) {
+        $state = (& $adb -s $serial shell getprop sys.boot_completed 2>$null | Select-Object -First 1)
+        if ($state -eq "1") { $booted = $true; break }
+    }
     Start-Sleep -Seconds 10
 }
 if (-not $booted) { throw "emulator did not finish booting within $BootTimeoutSec}s" }
@@ -94,7 +107,13 @@ if (-not $booted) { throw "emulator did not finish booting within $BootTimeoutSe
 
 if ($ApkPath) {
     if (-not (Test-Path $ApkPath)) { throw "APK not found: $ApkPath" }
-    & $adb -s $serial install -r $ApkPath
+    $inst = & $adb -s $serial install -r $ApkPath 2>&1
+    if ($inst -notmatch "Success") {
+        # Signature mismatch (e.g. CI debug key vs local debug key): reinstall fresh.
+        & $adb -s $serial uninstall com.gitdrive.app 2>$null | Out-Null
+        $inst = & $adb -s $serial install -r $ApkPath 2>&1
+    }
+    $inst
     & $adb -s $serial shell monkey -p com.gitdrive.app -c android.intent.category.LAUNCHER 1 2>$null | Out-Null
     "launched com.gitdrive.app"
 }
