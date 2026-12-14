@@ -139,9 +139,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: android-aarch64
-          path: |
-            GitDrive-android-arm64.apk
-            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: GitDrive-android-arm64.apk
           if-no-files-found: warn
 
   ios:
@@ -180,7 +178,9 @@ jobs:
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux]
+    # Wait for Android too so its APK exists when download-artifact runs.
+    # (iOS is excluded: it's a flaky best-effort simulator build.)
+    needs: [windows, linux, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
