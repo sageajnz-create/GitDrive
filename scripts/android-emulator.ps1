@@ -34,7 +34,7 @@ if (-not (Test-Path $adb)) { throw "adb not found at $adb — run the Android SD
 # Create the AVD if missing (x86_64 google_apis image; no custom hardware profile).
 $avds = & $avdMgr list avd 2>$null | Out-String
 if ($avds -notmatch [regex]::Escape($AvdName)) {
-    "no" | & $avdMgr create avd -n $AvdName -k "system-images;android-34;google_apis;x86_64" --force | Out-Null
+    "no" | & $avdMgr create avd -n $AvdName -k "system-images;android-34;google_apis;x86_64" --device "pixel_6" --force | Out-Null
     "created AVD $AvdName"
 }
 

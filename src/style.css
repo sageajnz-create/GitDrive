@@ -56,10 +56,12 @@ svg { flex: none; }
   height: calc(100% - 36px); display: flex; align-items: center; justify-content: center;
   background: linear-gradient(150deg, #eef4fc 0%, #f8f9fa 55%, #f3eefd 100%);
   padding: 24px;
+  overflow-y: auto;
 }
 .login-card {
   background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-2);
   max-width: 460px; width: 100%; padding: 36px 36px 28px; text-align: center;
+  margin: auto; /* centers when it fits, scrolls from the top when it doesn't */
 }
 .login-logo { display: flex; justify-content: center; margin-bottom: 10px; }
 .login-card h1 { font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
@@ -100,7 +102,7 @@ svg { flex: none; }
 .brand .accent { color: var(--accent); }
 .brand small { font-size: 10px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 2px 6px; border-radius: 20px; letter-spacing: .04em; }
 .searchbox {
-  flex: 1; max-width: 620px; margin: 0 auto; display: flex; align-items: center; gap: 9px;
+  flex: 1; min-width: 0; max-width: 620px; margin: 0 auto; display: flex; align-items: center; gap: 9px;
   background: var(--surface-2); border: 1px solid transparent; border-radius: 24px; padding: 0 16px; height: 42px;
   transition: background .15s, box-shadow .15s, border-color .15s;
 }
@@ -498,4 +500,52 @@ kbd {
   }
   .transfers { width: calc(100vw - 24px); right: 12px; }
   .toasts { max-width: calc(100vw - 24px); }
+}
+
+/* ---------- Phones: bottom navigation, full-width sheets, big touch targets ---------- */
+@media (max-width: 640px) {
+  /* Sidebar becomes a bottom nav bar */
+  .sidebar {
+    position: fixed; left: 0; right: 0; bottom: 0; width: 100%;
+    height: calc(64px + env(safe-area-inset-bottom));
+    flex-direction: row; align-items: center; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: var(--surface); border-top: 1px solid var(--border-2); z-index: 80;
+  }
+  .new-btn-wrap { margin: 0 6px 0 0; }
+  .btn-new { height: 46px; padding: 0 14px; border-radius: 14px; }
+  .nav-item {
+    flex: 1; width: auto; height: 50px; flex-direction: column; justify-content: center;
+    gap: 2px; padding: 4px 2px; border-radius: 12px; font-size: 10px;
+  }
+  .sidebar .nav-item span { display: block; }
+  .sidebar .nav-item .count { display: none; }
+  .sidebar .side-label,
+  .sidebar .side-repo,
+  .sidebar .storage-box,
+  .sidebar .side-links { display: none; }
+
+  .content { padding: 4px 12px 190px; }
+  #crumbs, #viewbar { padding-left: 12px; padding-right: 12px; }
+  .crumbs { font-size: 16px; }
+  .viewbar { flex-wrap: wrap; }
+  .topbar { height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 10px 0; gap: 8px; }
+  .layout { height: calc(100% - 52px - env(safe-area-inset-top)); }
+  .brand { font-size: 17px; }
+  .brand > span { display: none; }
+  #viewbar-count { display: none; }
+  .searchbox { height: 38px; padding: 0 12px; }
+  /* 16px inputs stop mobile browsers zooming on focus */
+  .searchbox input, .input, .textarea, select.select { font-size: 16px; }
+  .details { top: 52px; width: 100vw; }
+  .transfers { left: 12px; right: 12px; width: auto; bottom: 76px; }
+  .toasts { left: 12px; right: 12px; bottom: 76px; max-width: none; }
+  .icon-btn { width: 40px; height: 40px; }
+  .btn { min-height: 40px; }
+  .login-card { padding: 24px 18px; }
+  .login-card h1 { font-size: 22px; }
+  .login-logo svg { width: 44px; height: 44px; }
+  .device-code { font-size: 24px; letter-spacing: .14em; }
+  .overlay { padding: 10px; }
+  .modal-head h2 { font-size: 17px; }
+  .token-row { flex-wrap: wrap; }
 }
