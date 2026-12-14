@@ -1360,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "gitdrive"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1372,6 +1372,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-fs",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tokio",

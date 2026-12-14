@@ -106,20 +106,39 @@ jobs:
       - run: npm ci
       - name: Init Android project
         run: npm run tauri android init
-      - name: Build APK (aarch64, debug-signed for sideload testing)
+      - name: Build release APK (aarch64)
         # NB: the `--` separator is required, otherwise npm swallows --apk/--target.
-        # --debug produces a debug-signed APK that actually installs; drop it
-        # and set the TAURI_ANDROID_SIGNING_* secrets for a Play-ready release.
-        run: npm run tauri -- android build --apk --target aarch64 --debug
+        # Without signing secrets this yields an unsigned APK, which the next
+        # step signs with a generated debug key so the artifact installs
+        # (sideload testing). Set TAURI_ANDROID_SIGNING_* secrets (keystore
+        # file path + passwords) for a Play-ready signed release instead.
+        run: npm run tauri -- android build --apk --target aarch64
         env:
           TAURI_ANDROID_SIGNING_KEYSTORE: ${{ secrets.TAURI_ANDROID_SIGNING_KEYSTORE }}
           TAURI_ANDROID_SIGNING_KEYSTORE_PASSWORD: ${{ secrets.TAURI_ANDROID_SIGNING_KEYSTORE_PASSWORD }}
           TAURI_ANDROID_KEY_ALIAS: ${{ secrets.TAURI_ANDROID_KEY_ALIAS }}
           TAURI_ANDROID_KEY_PASSWORD: ${{ secrets.TAURI_ANDROID_KEY_PASSWORD }}
+      - name: Sign APK with generated debug key (no release keystore configured)
+        if: ${{ secrets.TAURI_ANDROID_SIGNING_KEYSTORE == '' }}
+        run: |
+          keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          UNSIGNED=$(find src-tauri/gen/android -name "*-unsigned.apk" | head -1)
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          "$BT/zipalign" -v -p 4 "$UNSIGNED" aligned.apk
+          "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out GitDrive-android-arm64.apk aligned.apk
+          "$BT/apksigner" verify --print-certs GitDrive-android-arm64.apk
+      - name: Collect signed APK (release keystore configured)
+        if: ${{ secrets.TAURI_ANDROID_SIGNING_KEYSTORE != '' }}
+        run: |
+          SIGNED=$(find src-tauri/gen/android -name "*.apk" ! -name "*unsigned*" | head -1)
+          cp "$SIGNED" GitDrive-android-arm64.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs GitDrive-android-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-aarch64
-          path: "src-tauri/gen/android/app/build/outputs/apk/**/*.apk"
+          path: |
+            GitDrive-android-arm64.apk
+            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: warn
 
   ios:

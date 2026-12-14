@@ -16,7 +16,8 @@ pub fn quit_app(app: tauri::AppHandle) {
     QUITTING.store(true, Ordering::SeqCst);
     app.exit(0);
 }
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_fs::{FilePath as FsFilePath, FsExt, OpenOptions as FsOpenOptions};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::storage;
@@ -1293,6 +1294,63 @@ async fn hash_file(
     Ok(hex::encode(hasher.finalize()))
 }
 
+fn is_content_uri(s: &str) -> bool {
+    s.starts_with("content://")
+}
+
+fn parse_fs_path(s: &str) -> Result<FsFilePath, String> {
+    s.parse::<FsFilePath>()
+        .map_err(|e| format!("Invalid content URI {s}: {e}"))
+}
+
+/// Reads a picked file on Android, where the dialog returns content:// URIs
+/// that only the ContentResolver (via the fs plugin) can open.
+fn fs_read_uri(app: &AppHandle, uri: &str) -> Result<Vec<u8>, String> {
+    let fp = parse_fs_path(uri)?;
+    app.fs()
+        .read(fp)
+        .map_err(|e| format!("Could not read picked file: {e}"))
+}
+
+fn write_to_uri(app: &AppHandle, uri: &str, bytes: &[u8]) -> Result<(), String> {
+    let fp = parse_fs_path(uri)?;
+    let mut opts = FsOpenOptions::new();
+    opts.write(true);
+    opts.create(true);
+    opts.truncate(true);
+    let mut f = app
+        .fs()
+        .open(fp, opts)
+        .map_err(|e| format!("Could not open destination: {e}"))?;
+    f.write_all(bytes)
+        .map_err(|e| format!("Write failed: {e}"))?;
+    Ok(())
+}
+
+async fn save_response(
+    app: &AppHandle,
+    resp: reqwest::Response,
+    dest: &str,
+    transfer_id: &str,
+    label: &str,
+    file_name: &str,
+) -> Result<(), String> {
+    if is_content_uri(dest) {
+        let total = resp.content_length().unwrap_or(0);
+        emit(app, transfer_id, label, file_name, 0, total, "downloading");
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("Download failed: {e}"))?;
+        let len = bytes.len() as u64;
+        write_to_uri(app, dest, &bytes)?;
+        emit(app, transfer_id, label, file_name, len, total.max(len), "done");
+        Ok(())
+    } else {
+        stream_to_file(resp, Path::new(dest), app, transfer_id, label, file_name).await
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn upload_local_internal(
     app: &AppHandle,
@@ -1309,6 +1367,39 @@ async fn upload_local_internal(
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| dest_path.to_string());
+
+    // Android picked files arrive as content:// URIs. Stage the bytes into
+    // the app cache as a real file, then run the normal pipeline on it.
+    let src_string = src.to_string_lossy().to_string();
+    if is_content_uri(&src_string) {
+        let bytes = fs_read_uri(app, &src_string)?;
+        let cache_dir = app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| format!("Could not locate app cache directory: {e}"))?
+            .join("upload-staging");
+        tokio::fs::create_dir_all(&cache_dir)
+            .await
+            .map_err(|e| format!("Could not create staging directory: {e}"))?;
+        let raw_name = src_string.rsplit('/').next().unwrap_or("picked-file");
+        let decoded = percent_decode(raw_name);
+        let safe: String = decoded
+            .chars()
+            .map(|c| if c.is_alphanumeric() || "._-".contains(c) { c } else { '_' })
+            .collect::<String>();
+        let safe = if safe.is_empty() { "picked-file".to_string() } else { safe };
+        let staging = cache_dir.join(format!("{transfer_id}-{safe}"));
+        tokio::fs::write(&staging, &bytes)
+            .await
+            .map_err(|e| format!("Could not stage picked file: {e}"))?;
+        let result = Box::pin(upload_local_internal(
+            app, token, owner, repo, branch, dest_path, &staging, transfer_id, label,
+        ))
+        .await;
+        let _ = tokio::fs::remove_file(&staging).await;
+        return result;
+    }
+
     let size = tokio::fs::metadata(src)
         .await
         .map_err(|e| format!("Could not stat {}: {e}", src.display()))?
@@ -1367,7 +1458,21 @@ pub struct LocalPathInfo {
 }
 
 #[tauri::command]
-pub fn inspect_local_path(path: String) -> Result<LocalPathInfo, String> {
+pub async fn inspect_local_path(app: AppHandle, path: String) -> Result<LocalPathInfo, String> {
+    if is_content_uri(&path) {
+        let fp = parse_fs_path(&path)?;
+        let mut opts = FsOpenOptions::new();
+        opts.read(true);
+        let f = app.fs().open(fp, opts)
+            .map_err(|e| format!("Could not open picked file: {e}"))?;
+        let md = f
+            .metadata()
+            .map_err(|e| format!("Could not stat picked file: {e}"))?;
+        return Ok(LocalPathInfo {
+            is_dir: false,
+            size: md.len(),
+        });
+    }
     let md = std::fs::metadata(&path)
         .map_err(|e| format!("Could not access {path}: {e}"))?;
     Ok(LocalPathInfo {
@@ -1793,7 +1898,6 @@ pub async fn download_file(
 ) -> Result<(), String> {
     let token = client_token()?;
     let file_name = path.rsplit('/').next().unwrap_or(&path).to_string();
-    let dest = PathBuf::from(&dest_path);
 
     // Probe for an LFS pointer first (only small stored files can be pointers).
     let v = get_contents(&token, &owner, &repo, &path, &ref_name).await?;
@@ -1812,7 +1916,7 @@ pub async fn download_file(
             if !resp.status().is_success() {
                 return Err(format!("Git LFS download failed ({})", resp.status()));
             }
-            return stream_to_file(resp, &dest, &app, &transfer_id, &file_name, &file_name).await;
+            return save_response(&app, resp, &dest_path, &transfer_id, &file_name, &file_name).await;
         }
     }
 
@@ -1831,7 +1935,7 @@ pub async fn download_file(
         let body: Value = resp.json().await.unwrap_or(Value::Null);
         return Err(err_msg(s, &body));
     }
-    stream_to_file(resp, &dest, &app, &transfer_id, &file_name, &file_name).await
+    save_response(&app, resp, &dest_path, &transfer_id, &file_name, &file_name).await
 }
 
 #[tauri::command]
@@ -1870,9 +1974,23 @@ pub async fn download_folder_zip(
         }
     }
 
-    let dest = PathBuf::from(&dest_path);
-    let file = std::fs::File::create(&dest)
-        .map_err(|e| format!("Could not create {}: {e}", dest.display()))?;
+    // Android save destinations are content:// URIs: zip to a staging file
+    // in the app cache first, then copy it out through the fs plugin.
+    let dest_is_uri = is_content_uri(&dest_path);
+    let local_dest: PathBuf = if dest_is_uri {
+        let dir = app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| format!("Could not locate app cache directory: {e}"))?
+            .join("download-staging");
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("Could not create staging directory: {e}"))?;
+        dir.join(format!("{transfer_id}.zip"))
+    } else {
+        PathBuf::from(&dest_path)
+    };
+    let file = std::fs::File::create(&local_dest)
+        .map_err(|e| format!("Could not create {}: {e}", local_dest.display()))?;
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::FileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
@@ -1892,6 +2010,13 @@ pub async fn download_folder_zip(
         zip.write_all(&bytes).map_err(|e| format!("Zip write failed: {e}"))?;
     }
     zip.finish().map_err(|e| format!("Zip error: {e}"))?;
+    if dest_is_uri {
+        let bytes = tokio::fs::read(&local_dest)
+            .await
+            .map_err(|e| format!("Could not read staged ZIP: {e}"))?;
+        write_to_uri(&app, &dest_path, &bytes)?;
+        let _ = tokio::fs::remove_file(&local_dest).await;
+    }
     emit(&app, &transfer_id, "Download folder", "done", total, total, "done");
     Ok(())
 }
@@ -1924,7 +2049,7 @@ pub async fn download_repo_archive(
         return Err(err_msg(s, &body));
     }
     let label = format!("{owner}/{repo}.zip");
-    stream_to_file(resp, Path::new(&dest_path), &app, &transfer_id, &label, &label).await
+    save_response(&app, resp, &dest_path, &transfer_id, &label, &label).await
 }
 
 // ---------------------------------------------------------------------------

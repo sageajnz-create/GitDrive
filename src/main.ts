@@ -57,9 +57,16 @@ function extOf(name: string): string {
   return i > 0 ? name.slice(i + 1).toLowerCase() : "";
 }
 
+const isAndroid = /Android/i.test(navigator.userAgent);
+
 function baseName(p: string): string {
   const parts = p.split(/[\\/]/).filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : p;
+  const raw = parts.length ? parts[parts.length - 1] : p;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 type FileCat = "folder" | "repo" | "image" | "video" | "audio" | "pdf" | "doc" | "sheet" | "pres" | "code" | "zip" | "text" | "file";
@@ -745,7 +752,8 @@ function renderSidebar() {
     const items: MenuItemDef[] = [
       { label: "New folder", icon: "folderPlus" },
       { label: "File upload", icon: "filePlus" },
-      { label: "Folder upload", icon: "upload" },
+      // The Android system picker has no folder mode; upload files instead.
+      ...(isAndroid ? [] : [{ label: "Folder upload", icon: "upload" } as MenuItemDef]),
       { sep: true, label: "", icon: "" },
       { label: "New repository", icon: "book" },
     ];
@@ -1171,7 +1179,7 @@ function renderSettings(content: HTMLElement) {
         </div>
       </div>
 
-      <div class="settings-section desktop-only-setting">
+      <div class="settings-section desktop-only-setting" id="set-window-section">
         <h3>${icon("layers", 18)} Window &amp; tray</h3>
         <p class="sec-sub">GitDrive can live in the system tray (notification area) instead of quitting. Click the tray icon to show/hide the window; right-click it for Open / Upload files… / Quit.</p>
         <div class="field">
@@ -1191,7 +1199,7 @@ function renderSettings(content: HTMLElement) {
         </div>
       </div>
 
-      <div class="settings-section">
+      <div class="settings-section" id="set-shell-section">
         <h3>${icon("external", 18)} Windows Explorer integration</h3>
         <p class="sec-sub">Adds <b>Upload to GitHub with GitDrive</b> to Explorer right-click menus for files and folders, an <b>Upload files to GitHub…</b> action on folder backgrounds, and the <span class="mono">gitdrive://</span> link handler (e.g. <span class="mono">gitdrive://repo/owner/name/path</span> opens that folder in GitDrive). On Windows 11 these appear under <b>Show more options</b>. Explorer uploads go to your most recently opened repository and folder. Current status: <b id="set-shell-status">checking…</b></p>
         <button class="btn" id="set-shell-toggle">…</button>
@@ -1229,6 +1237,10 @@ function renderSettings(content: HTMLElement) {
       </div>
     </div>`;
 
+  if (isAndroid) {
+    el("set-window-section")?.remove();
+    el("set-shell-section")?.remove();
+  }
   el("set-profile")?.addEventListener("click", () => {
     if (u) void openUrl(u.htmlUrl);
   });
@@ -2248,6 +2260,10 @@ async function uploadLocalPaths(paths: string[]) {
 }
 
 async function uploadFolderPrompt() {
+  if (isAndroid) {
+    toast("Folder upload isn't available on Android yet — use File upload and pick your files.", "error");
+    return;
+  }
   const repo = requireRepo();
   if (!repo) return;
   const picked = (await openDialog({ multiple: false, directory: true, title: "Upload folder to GitHub" })) as string | string[] | null;

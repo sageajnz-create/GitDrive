@@ -112,7 +112,7 @@ GitDrive is a Tauri 2 app, so the same codebase targets desktop and mobile. Nati
 |---|---|---|
 | Windows | NSIS `.exe` + MSI (local builds), MSIX via `packaging/build-msix.ps1` | Explorer context-menu COM server included |
 | Linux | `.deb`, `.rpm`, AppImage | Tokens stored in the kernel keyring (per login session — you may need to sign in again after reboot; OAuth flow is one click). Build locally with the dependencies below |
-| Android | Debug-signed APK (aarch64) via CI or `tauri android build` | Debug-signed = sideload-installable for testing; Play Store releases need a signing keystore via `TAURI_ANDROID_SIGNING_*` secrets (drop `--debug`). Tokens fall back to app-private file storage. Known limitation: Android's file picker returns `content://` URIs which the Rust backend can't read directly yet, and folder picking is unsupported by the dialog plugin on Android — browsing/preview/download-to-picker-destination flows are the parts still being bridged |
+| Android | Signed release APK (aarch64) via CI or `tauri android build` | CI signs with a generated debug key when no keystore secret is set (sideload-installable, ~5 MB); Play Store releases use an upload keystore via `TAURI_ANDROID_SIGNING_*` secrets. Tokens fall back to app-private file storage. Picked files/save destinations arrive as `content://` URIs and are bridged through `tauri-plugin-fs` (staged into the app cache for uploads); folder picking is unsupported by the Android dialog plugin, so upload individual files |
 | iOS | Simulator build via CI (macOS runner) | iOS can only be built on macOS with Xcode. Device distribution needs an Apple Developer signing identity/provisioning profile; the simulator build is unsigned |
 
 ### Linux (build locally)
