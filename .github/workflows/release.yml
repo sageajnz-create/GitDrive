@@ -106,9 +106,11 @@ jobs:
       - run: npm ci
       - name: Init Android project
         run: npm run tauri android init
-      - name: Build APK (aarch64)
-        # NB: the `--` separator is required, otherwise npm swallows --apk/--target
-        run: npm run tauri -- android build --apk --target aarch64
+      - name: Build APK (aarch64, debug-signed for sideload testing)
+        # NB: the `--` separator is required, otherwise npm swallows --apk/--target.
+        # --debug produces a debug-signed APK that actually installs; drop it
+        # and set the TAURI_ANDROID_SIGNING_* secrets for a Play-ready release.
+        run: npm run tauri -- android build --apk --target aarch64 --debug
         env:
           TAURI_ANDROID_SIGNING_KEYSTORE: ${{ secrets.TAURI_ANDROID_SIGNING_KEYSTORE }}
           TAURI_ANDROID_SIGNING_KEYSTORE_PASSWORD: ${{ secrets.TAURI_ANDROID_SIGNING_KEYSTORE_PASSWORD }}

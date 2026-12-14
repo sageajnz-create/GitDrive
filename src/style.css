@@ -463,6 +463,10 @@ kbd {
 @media (hover: none) {
   .card-menu-btn { display: inline-flex; }
   .card-check { display: flex; }
+  /* Phones/tablets have OS navigation — no desktop window chrome */
+  .titlebar { display: none; }
+  .layout { height: calc(100% - 58px); }
+  .login-wrap { height: 100%; }
 }
 
 /* ---------- Narrow screens (phones / small windows) ---------- */
