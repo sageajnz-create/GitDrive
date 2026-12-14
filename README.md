@@ -134,6 +134,16 @@ npm run tauri android init
 npm run tauri android build --apk --target aarch64
 ```
 
+### Android emulator (local test loop)
+
+A Pixel-class AVD (`gitdrive`, Android 14 google_apis x86_64) is set up on the dev box under `%LOCALAPPDATA%\Android\Sdk`, with JDK 17 and the SDK user environment variables (`JAVA_HOME`, `ANDROID_HOME`) already in place. One command boots it (parking the window on the second monitor when present), waits for boot, and optionally installs + launches an APK:
+
+```powershell
+.\scripts\android-emulator.ps1 -ApkPath .\path\to\GitDrive-android-arm64.apk
+```
+
+Handy adb commands: `adb shell screencap -p /sdcard/s.png` + `adb pull` for screenshots, `adb shell input tap x y` for taps, `adb logcat` for console output (the app also writes `%LOCALAPPDATA%\GitDrive\gitdrive.log` on desktop; on Android its log lives in the app cache).
+
 ### iOS (build locally)
 
 On a Mac with Xcode: `npm ci && npm run tauri ios init && npm run tauri ios build --target aarch64-sim` (simulator, unsigned) or `--target aarch64` with your signing identity configured for device builds.

@@ -706,7 +706,7 @@ function buildShell() {
 async function signOut() {
   const ok = await confirmDialog({
     title: "Sign out?",
-    body: "Your GitHub token will be removed from the Windows credential store on this computer. Your repositories are untouched.",
+    body: "Your GitHub token will be removed from the system credential store on this computer. Your repositories are untouched.",
     confirmLabel: "Sign out",
   });
   if (!ok) return;
@@ -782,7 +782,7 @@ function tokenHelpModal() {
   const modal = openModal(`
     <div class="modal-head"><h2>GitHub personal access token</h2><button class="icon-btn" data-x>${icon("x", 18)}</button></div>
     <div class="modal-body">
-      <p class="body-text">GitDrive talks to GitHub with your own token. It is stored only in the Windows credential store for your user account.</p>
+      <p class="body-text">GitDrive talks to GitHub with your own token. It is stored only in the system credential store for your user account.</p>
       <ul class="scope-list">
         <li>${icon("check", 16)}<span><b>Classic token:</b> enable <code>repo</code> (read/write code, contents, LFS) and <code>read:user</code>.</span></li>
         <li>${icon("check", 16)}<span><b>Fine-grained token:</b> grant Contents, Metadata, Administration (create/delete repos), and Code search where available.</span></li>
@@ -1166,7 +1166,7 @@ function renderSettings(content: HTMLElement) {
 
       <div class="settings-section">
         <h3>${icon("lock", 18)} Sign in with GitHub (OAuth)</h3>
-        <p class="sec-sub">Browser sign-in through GitHub's device flow — no password stored, token kept in the Windows credential store. Current sign-in method: <b id="set-auth-kind">checking…</b></p>
+        <p class="sec-sub">Browser sign-in through GitHub's device flow — no password stored, token kept in the system credential store. Current sign-in method: <b id="set-auth-kind">checking…</b></p>
         <div class="token-row">
           <input class="input" id="set-oauth-client-id" type="text" placeholder="OAuth App Client ID" autocomplete="off" spellcheck="false" />
           <button class="btn" id="set-oauth-save">${icon("check", 16)} Save Client ID</button>
@@ -1207,7 +1207,7 @@ function renderSettings(content: HTMLElement) {
 
       <div class="settings-section">
         <h3>${icon("lock", 18)} Access token (alternative)</h3>
-        <p class="sec-sub">A token is saved in your Windows credential store. Replacing it re-validates against GitHub before saving. Classic tokens need the <span class="mono">repo</span> scope.</p>
+        <p class="sec-sub">A token is saved in your system credential store. Replacing it re-validates against GitHub before saving. Classic tokens need the <span class="mono">repo</span> scope.</p>
         <div class="err-box" id="set-token-error" style="display:none"></div>
         <div class="token-row">
           <input class="input" id="set-token-input" type="password" placeholder="ghp_… or github_pat_…" autocomplete="off" spellcheck="false" />
@@ -2821,7 +2821,7 @@ function buildLogin(error?: string) {
           <button class="btn primary wide" id="login-submit" type="submit">${icon("check", 17)} Connect GitHub</button>
         </form>
         <div class="login-note">
-          <b>Your token never leaves this PC.</b> GitDrive stores it in the Windows credential store and sends it only to api.github.com over HTTPS.
+          <b>Your token never leaves this PC.</b> GitDrive stores it in the system credential store and sends it only to api.github.com over HTTPS.
           Classic tokens need the <code>repo</code> scope. Files ≥ 25 MB are uploaded with Git LFS.
         </div>
         <ol class="login-steps">
