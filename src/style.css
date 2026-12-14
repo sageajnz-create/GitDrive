@@ -104,12 +104,13 @@ svg { flex: none; }
 .searchbox {
   flex: 1; min-width: 0; max-width: 620px; margin: 0 auto; display: flex; align-items: center; gap: 9px;
   background: var(--surface-2); border: 1px solid transparent; border-radius: 24px; padding: 0 16px; height: 42px;
+  overflow: hidden;
   transition: background .15s, box-shadow .15s, border-color .15s;
 }
 .searchbox:focus-within { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-1); }
-.searchbox input { flex: 1; border: none; outline: none; background: transparent; font-size: 14.5px; }
+.searchbox input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font-size: 14.5px; }
 .searchbox input::placeholder { color: var(--text-3); }
-.tb-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.tb-right { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .avatar {
   width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: var(--surface-3);
   border: 1px solid var(--border); cursor: pointer;
@@ -397,6 +398,7 @@ kbd {
 /* ---------- Toasts & transfers ---------- */
 .toasts { position: fixed; bottom: 20px; left: 20px; z-index: 400; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
 .toast {
+  overflow-wrap: anywhere;
   background: #202124; color: #e8eaed; border-radius: var(--radius-s); padding: 12px 16px;
   box-shadow: var(--shadow-2); font-size: 13.5px; line-height: 1.45; display: flex; gap: 10px; align-items: flex-start;
   animation: toast-in .18s ease-out;
@@ -427,7 +429,7 @@ kbd {
 }
 .empty .e-icon { display: flex; justify-content: center; margin-bottom: 16px; color: #bdc1c6; }
 .empty h3 { color: var(--text); font-size: 17px; margin-bottom: 6px; }
-.empty p { max-width: 430px; margin: 0 auto 18px; line-height: 1.55; }
+.empty p { max-width: 430px; margin: 0 auto 18px; line-height: 1.55; overflow-wrap: anywhere; }
 .loading-row { display: flex; align-items: center; gap: 12px; padding: 30px 4px; color: var(--text-2); }
 .spinner {
   width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--surface-3);
