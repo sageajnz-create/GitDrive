@@ -132,6 +132,7 @@ pub fn run() {
             github::auth_set_token,
             github::auth_get_user,
             github::auth_token_kind,
+            github::auth_scopes,
             github::get_oauth_client_id,
             github::get_oauth_client_id_source,
             github::clear_oauth_client_id,

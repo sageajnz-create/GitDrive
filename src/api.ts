@@ -98,6 +98,7 @@ export const api = {
   setToken: (token: string) => invoke<UserInfo>("auth_set_token", { token }),
   getUser: () => invoke<UserInfo>("auth_get_user"),
   tokenKind: () => invoke<string>("auth_token_kind"),
+  authScopes: () => invoke<string>("auth_scopes"),
 
   getOauthClientId: () => invoke<string | null>("get_oauth_client_id"),
   oauthClientIdSource: () => invoke<string>("get_oauth_client_id_source"),

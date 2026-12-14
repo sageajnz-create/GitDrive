@@ -357,6 +357,26 @@ pub fn auth_token_kind() -> String {
     storage::token_kind()
 }
 
+/// Granted OAuth scopes for classic/OAuth tokens (empty for fine-grained
+/// PATs, which don't report scopes this way). Never returns the token.
+#[tauri::command]
+pub async fn auth_scopes() -> String {
+    let Ok(token) = client_token() else {
+        return String::new();
+    };
+    let Ok(resp) = api_req(&token, reqwest::Method::GET, format!("{API}/user"))
+        .send()
+        .await
+    else {
+        return String::new();
+    };
+    resp.headers()
+        .get("x-oauth-scopes")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string()
+}
+
 // ---------------------------------------------------------------------------
 // OAuth device flow (browser sign-in, no client secret required)
 // ---------------------------------------------------------------------------
@@ -467,7 +487,9 @@ pub async fn oauth_device_start(client_id: String) -> Result<DeviceStart, String
         .timeout(std::time::Duration::from_secs(30))
         .form(&[
             ("client_id", id.as_str()),
-            ("scope", "repo read:user"),
+            // delete_repo is a separate scope from `repo`; without it,
+            // deleting repositories via the API always 403s.
+            ("scope", "repo delete_repo read:user"),
         ])
         .send()
         .await
@@ -622,7 +644,11 @@ pub async fn delete_repo(owner: String, repo: String) -> Result<(), String> {
         Ok(())
     } else {
         let v: Value = resp.json().await.unwrap_or(Value::Null);
-        Err(err_msg(status, &v))
+        let mut msg = err_msg(status, &v);
+        if status.as_u16() == 403 {
+            msg.push_str(" (Deleting a repository requires admin access plus the delete_repo scope — re-sign in with GitHub to grant it, or use a token that includes it. GitHub Settings > Applications can also do this.)");
+        }
+        Err(msg)
     }
 }
 
@@ -767,7 +793,11 @@ async fn delete_contents(
         Ok(())
     } else {
         let v: Value = resp.json().await.unwrap_or(Value::Null);
-        Err(err_msg(status, &v))
+        let mut msg = err_msg(status, &v);
+        if status.as_u16() == 403 {
+            msg.push_str(" (File deletion needs Contents write access on an unprotected branch; rapid repeated deletes can also trigger GitHub secondary rate limits — pause a minute and retry.)");
+        }
+        Err(msg)
     }
 }
 

@@ -222,6 +222,7 @@ const state = {
   details: null as DetailsSel | null,
   recent: loadJson<RecentItem[]>("gitdrive:recent", []),
   previewCache: new Map<string, Preview>(),
+  tokenScopes: "",
 };
 
 let entriesSeq = 0;
@@ -701,6 +702,12 @@ function buildShell() {
   renderContent();
   attachContentEvents();
   void updateMaximizeIcon();
+  void api
+    .authScopes()
+    .then((s) => {
+      state.tokenScopes = s;
+    })
+    .catch(() => {});
 }
 
 async function signOut() {
@@ -784,7 +791,7 @@ function tokenHelpModal() {
     <div class="modal-body">
       <p class="body-text">GitDrive talks to GitHub with your own token. It is stored only in the system credential store for your user account.</p>
       <ul class="scope-list">
-        <li>${icon("check", 16)}<span><b>Classic token:</b> enable <code>repo</code> (read/write code, contents, LFS) and <code>read:user</code>.</span></li>
+        <li>${icon("check", 16)}<span><b>Classic token:</b> enable <code>repo</code> (read/write code, contents, LFS), <code>read:user</code>, and <code>delete_repo</code> if you want to delete repositories from GitDrive.</span></li>
         <li>${icon("check", 16)}<span><b>Fine-grained token:</b> grant Contents, Metadata, Administration (create/delete repos), and Code search where available.</span></li>
         <li>${icon("check", 16)}<span>Use an expiration you are comfortable with, and revoke the token on GitHub to sign GitDrive out everywhere.</span></li>
       </ul>
@@ -1166,7 +1173,7 @@ function renderSettings(content: HTMLElement) {
 
       <div class="settings-section">
         <h3>${icon("lock", 18)} Sign in with GitHub (OAuth)</h3>
-        <p class="sec-sub">Browser sign-in through GitHub's device flow — no password stored, token kept in the system credential store. Current sign-in method: <b id="set-auth-kind">checking…</b></p>
+        <p class="sec-sub">Browser sign-in through GitHub's device flow — no password stored, token kept in the system credential store. Current sign-in method: <b id="set-auth-kind">checking…</b><br>Granted scopes: <span class="mono" id="set-auth-scopes">…</span></p>
         <div class="token-row">
           <input class="input" id="set-oauth-client-id" type="text" placeholder="OAuth App Client ID" autocomplete="off" spellcheck="false" />
           <button class="btn" id="set-oauth-save">${icon("check", 16)} Save Client ID</button>
@@ -1256,6 +1263,13 @@ function renderSettings(content: HTMLElement) {
       };
       const elx = el("set-auth-kind");
       if (elx) elx.textContent = labels[kind] ?? kind;
+    })
+    .catch(() => {});
+  void api
+    .authScopes()
+    .then((s) => {
+      const elx = el("set-auth-scopes");
+      if (elx) elx.textContent = s || "— (fine-grained tokens don't report scopes)";
     })
     .catch(() => {});
   const refreshOauthSource = async () => {
@@ -2826,7 +2840,7 @@ function buildLogin(error?: string) {
         </div>
         <ol class="login-steps">
           <li>Open <b>Settings → Developer settings → Personal access tokens</b> on GitHub.</li>
-          <li>Create a classic token with the <b>repo</b> scope (and an expiry you like).</li>
+          <li>Create a classic token with the <b>repo</b> scope (plus <b>delete_repo</b> if you want to delete repositories from GitDrive), with an expiry you like.</li>
           <li>Paste it here and press <b>Connect GitHub</b>.</li>
         </ol>
         <button class="btn ghost" id="login-open-token">${icon("external", 15)} Create a token on GitHub</button>

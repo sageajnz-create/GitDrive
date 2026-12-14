@@ -51,13 +51,13 @@ First time only, GitDrive needs a **Client ID** from an OAuth App registered to 
 2. Name `GitDrive`, Homepage URL `http://localhost`, Authorization callback URL `http://localhost` (device flow doesn't use it, but GitHub requires a value)
 3. Copy the **Client ID** into GitDrive — that's all it needs. No client secret is used or stored. The same Client ID can be reused on other machines via **Settings → Sign in with GitHub (OAuth)**.
 
-Requested scopes: `repo read:user`. Revoke access anytime under GitHub Settings → Applications.
+Requested scopes: `repo delete_repo read:user` (`delete_repo` is a separate scope GitHub requires for deleting repositories via the API). Revoke access anytime under GitHub Settings → Applications.
 
 ### Alternative: personal access token
 
 Paste a PAT into the login form instead (stored the same way):
 
-1. On GitHub: **Settings → Developer settings → Personal access tokens → Tokens (classic)**, scope **`repo`**
+1. On GitHub: **Settings → Developer settings → Personal access tokens → Tokens (classic)**, scopes **`repo`** + **`delete_repo`** (the latter only needed to delete repositories from GitDrive)
 2. (Fine-grained tokens: grant Contents, Metadata, Administration for create/delete repos, and Code search where available.)
 
 #### Distributing GitDrive: one-click sign-in for your users
