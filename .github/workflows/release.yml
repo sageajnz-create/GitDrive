@@ -189,11 +189,11 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            *.exe
-            *.msi
-            *.deb
-            *.rpm
-            *.AppImage
-            *.apk
-            *.zip
+            **/*.exe
+            **/*.msi
+            **/*.deb
+            **/*.rpm
+            **/*.AppImage
+            **/*.apk
+            **/*.zip
           fail_on_unmatched_files: false
